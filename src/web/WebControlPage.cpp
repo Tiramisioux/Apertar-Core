@@ -7098,7 +7098,7 @@ std::string_view webControlPageHtml()
               </div>
             </div>
 
-            <div class="settings-card" data-search="focus position distance slider nearer farther autofocus af">
+            <div class="settings-card" data-search="focus position distance slider nearer farther autofocus af show focus distance camera screen hdmi">
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Focus</h3>
@@ -7125,6 +7125,13 @@ std::string_view webControlPageHtml()
                 <span class="subtle-note" id="lensFocusNote"></span>
               </div>
               <div class="subtle-note" id="lensAfNote"></div>
+              <div class="field-stack">
+                <span class="input-label" id="lensUiFocusDistanceLabel">Show focus distance on the camera screen</span>
+                <div class="pill-grid two-col" id="lensUiFocusDistancePills" role="group" aria-labelledby="lensUiFocusDistanceLabel">
+                  <button class="pill-button" id="lensUiFocusDistanceOff" type="button" aria-pressed="false">Off</button>
+                  <button class="pill-button" id="lensUiFocusDistanceOn" type="button" aria-pressed="false">On</button>
+                </div>
+              </div>
             </div>
 
             <div class="settings-card" data-search="calibrate calibration focus range moving time">
@@ -7163,13 +7170,6 @@ std::string_view webControlPageHtml()
                 <div class="field-stack">
                   <label class="input-label" for="lensSerialDeviceInput">Serial device (focal length, aperture range)</label>
                   <input class="settings-input" id="lensSerialDeviceInput" type="text" maxlength="128" placeholder="/dev/ttyAMA0, empty = off" autocomplete="off" spellcheck="false" />
-                </div>
-                <div class="field-stack">
-                  <label class="input-label" for="lensUiFocusDistanceSelect">Show focus distance on the camera screen</label>
-                  <select class="settings-select" id="lensUiFocusDistanceSelect">
-                    <option value="false">Off</option>
-                    <option value="true">On</option>
-                  </select>
                 </div>
               </div>
               <div class="settings-action-row">
@@ -23345,10 +23345,13 @@ std::string_view webControlPageHtml()
       if (!lensState.stepsDirty && !lensTypingIn("lensSerialDeviceInput"))
         serialInput.value = typeof lens.serial_device === "string" ? lens.serial_device : "";
       serialInput.disabled = busy;
-      const distanceSelect = document.getElementById("lensUiFocusDistanceSelect");
-      if (document.activeElement !== distanceSelect)
-        distanceSelect.value = lens.ui_focus_distance === true ? "true" : "false";
-      distanceSelect.disabled = busy;
+      const distanceOn = lens.ui_focus_distance === true;
+      [["lensUiFocusDistanceOff", !distanceOn], ["lensUiFocusDistanceOn", distanceOn]].forEach(([id, active]) => {
+        const pill = document.getElementById(id);
+        pill.classList.toggle("active", active);
+        pill.setAttribute("aria-pressed", active ? "true" : "false");
+        pill.disabled = busy;
+      });
       document.getElementById("lensStepsApplyButton").disabled = busy;
 
       renderLensSaved(lens, saved, busy);
@@ -23570,9 +23573,8 @@ std::string_view webControlPageHtml()
       bind("lensCalibrateButton", "click", () => lensSet({ calibrate: true }, "Calibration started."));
 
       ["lensFocusStepInput", "lensIrisStepInput", "lensSerialDeviceInput"].forEach((id) => bind(id, "input", () => { lensState.stepsDirty = true; }));
-      bind("lensUiFocusDistanceSelect", "change", (event) => {
-        void lensSet({ ui_focus_distance: event.target.value === "true" }, "Saved.");
-      });
+      bind("lensUiFocusDistanceOff", "click", () => { void lensSet({ ui_focus_distance: false }, "Focus distance hidden."); });
+      bind("lensUiFocusDistanceOn", "click", () => { void lensSet({ ui_focus_distance: true }, "Focus distance shown."); });
       bind("lensStepsApplyButton", "click", async () => {
         const focus = Number(document.getElementById("lensFocusStepInput").value);
         const iris = Number(document.getElementById("lensIrisStepInput").value);
