@@ -339,12 +339,14 @@ inline std::optional<std::pair<double, double>> effectiveAperture(const Status &
 
 // The small `lens` object of get_state (a contract with the touch UI): what a status bar and the camera screen need.
 // distance_min_cm / distance_max_cm are the board's current focus-distance bracket (I2C data frame); the far end 65535 is infinity:
-// distance_infinity is then true and distance_max_cm null.
+// distance_infinity is then true and distance_max_cm null. In its last zone the lens reports 65535 at both ends (an EF-S
+// 10-22: 2.24-6.48 m, then 655.35-655.35): distance_min_cm is then null too, so a screen shows just infinity.
 inline std::string statusSummaryJson(const Status &status)
 {
     const Data *data = status.data ? &*status.data : nullptr;
     const auto aperture = effectiveAperture(status);
-    const bool infinity = data && data->distanceMaxCm == kInfiniteCm;
+    const bool infinity = data && (data->distanceMaxCm == kInfiniteCm || data->distanceMinCm == kInfiniteCm);
+    const bool nearKnown = data && data->distanceMinCm != kInfiniteCm;
     const bool live = status.serial.connected;
     return "{\"present\":" + std::string(status.present ? "true" : "false") + ",\"state\":" + jsonString(lensState(status)) +
         ",\"lens_name\":" + jsonString(status.library.working.name) +
@@ -355,7 +357,7 @@ inline std::string statusSummaryJson(const Status &status)
         ",\"focal_length_mm\":" + numOrNull(liveFocalLength(status)) +
         ",\"focal_min_mm\":" + (live ? numOrNull(status.serial.focalMinMm) : "null") +
         ",\"focal_max_mm\":" + (live ? numOrNull(status.serial.focalMaxMm) : "null") +
-        ",\"distance_min_cm\":" + (data ? std::to_string(data->distanceMinCm) : "null") +
+        ",\"distance_min_cm\":" + (nearKnown ? std::to_string(data->distanceMinCm) : "null") +
         ",\"distance_max_cm\":" + (data && !infinity ? std::to_string(data->distanceMaxCm) : "null") +
         ",\"distance_infinity\":" + (infinity ? "true" : "false") +
         ",\"serial_connected\":" + (status.serial.connected ? "true" : "false") +

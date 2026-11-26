@@ -440,7 +440,7 @@ int main()
         CHECK(json.find("\"distance_min_cm\":450,\"distance_max_cm\":null,\"distance_infinity\":true") != std::string::npos);
         frame(raw, 0xEB, 0, 100, 0, 1192, 1192, cef::kInfiniteCm, cef::kInfiniteCm);
         status.data = cef::decode(raw, 15);
-        CHECK(cef::statusSummaryJson(status).find("\"distance_min_cm\":65535,\"distance_max_cm\":null,\"distance_infinity\":true") != std::string::npos);
+        CHECK(cef::statusSummaryJson(status).find("\"distance_min_cm\":null,\"distance_max_cm\":null,\"distance_infinity\":true") != std::string::npos);
 
         // the recording's snapshot
         const apertar::LensMetadata meta = cef::lensMetadata(status);

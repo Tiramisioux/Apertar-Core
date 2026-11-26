@@ -23051,6 +23051,8 @@ std::string_view webControlPageHtml()
 
     function lensDistanceBracket(lens) {
       const near = lens.distance_min_cm;
+      if (lens.distance_infinity === true && !(typeof near === "number" && near > 0))
+        return "\u221e";   // the lens's last zone: 65535 at both ends, sent as distance_min_cm null
       if (typeof near !== "number" || !(near > 0))
         return "";
       if (lens.distance_infinity === true)
