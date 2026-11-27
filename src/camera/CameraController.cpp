@@ -12090,6 +12090,12 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
         if (!base.empty())
             out.ladderText = base + " \u00b7 " + compressionLabel(out) +
                              (modeLadder_.enabled ? (ladderOverride_ ? " (ladder overridden)" : "") : " (ladder off)");
+        // A mode picked by hand: an FPS change between takes ends the override (setFps) and the ladder picks the mode
+        // again, so the FPS choices reach the top of the ladder, not the ceiling of this mode (the encoder stopped at 30, not 33).
+        if (modeLadder_.enabled && ladderOverride_ && covered && !recording_ && ladder::chooseMode(candidates, 0.0) >= 0) {
+            for (const ladder::Candidate &c : candidates)
+                out.fpsMax = std::max(out.fpsMax, c.cap);
+        }
         return;
     }
     const std::vector<size_t> order = ladder::tryOrder(candidates);
