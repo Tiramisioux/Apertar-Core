@@ -357,6 +357,7 @@ std::string settingsBody(const CaptureSettings &settings)
         << ",\"wb_actual_blue_gain\":" << settings.whiteBalanceMeasured.blue
         << ",\"recording_capabilities\":" << recordingCapabilitiesJson()
         << ",\"recording_format\":\"" << toString(settings.recordingFormat) << "\""
+        << ",\"record_format\":\"" << toString(recordChoiceOf(settings).format) << "\""   // the Record format: a Dynamic resolution step may record in another
         << ",\"cdng_compression\":\"" << toString(settings.cdngCompression) << "\""
         << ",\"cdng_log\":\"" << toString(settings.cdngLog) << "\""
         << ",\"cdng_log_bits\":" << cdngLogBits(settings)
@@ -10200,6 +10201,7 @@ std::string ApertarCoreApp::buildWebStateJson() const
         << ",\"wb_actual_blue_gain\":" << settings.whiteBalanceMeasured.blue
         << ",\"recording_capabilities\":" << recordingCapabilitiesJson()
         << ",\"recording_format\":\"" << toString(settings.recordingFormat) << "\""
+        << ",\"record_format\":\"" << toString(recordChoiceOf(settings).format) << "\""   // the Record format: a Dynamic resolution step may record in another
         << ",\"cdng_compression\":\"" << toString(settings.cdngCompression) << "\""
         << ",\"cdng_log\":\"" << toString(settings.cdngLog) << "\""
         << ",\"cdng_log_bits\":" << cdngLogBits(settings)

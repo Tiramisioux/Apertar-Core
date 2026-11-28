@@ -6,12 +6,51 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace apertar::ladder {
+
+// The recording formats a step can name (field 5 of its text). The four first are the raw compressions of cDNG
+// (none, lossless_jpeg) and Lossy DNG (lossy_3to1, lossy_5to1); the order is the order of the ceilings.
+inline constexpr size_t kFormatCount = 10;
+inline constexpr const char *kFormatWords[kFormatCount] = { "none", "lossless_jpeg", "lossy_3to1", "lossy_5to1", "mlv",
+                                                           "prores_hq", "prores", "prores_lt", "prores_proxy", "h264" };
+
+inline bool isFormatWord(const std::string &word)
+{
+    return std::any_of(std::begin(kFormatWords), std::end(kFormatWords), [&](const char *w) { return word == w; });
+}
+
+// A raw compression word: the formats the limits table has rows for.
+inline bool isRawCompressionWord(const std::string &word)
+{
+    return word == "none" || word == "lossless_jpeg" || word == "lossy_3to1" || word == "lossy_5to1";
+}
+
+// The format words ProRes and H.264 use: processed formats, 10-bit sensor modes only.
+inline bool isProcessedFormatWord(const std::string &word)
+{
+    return word.rfind("prores", 0) == 0 || word == "h264";
+}
+
+inline std::string formatLabel(const std::string &word)
+{
+    if (word == "none") return "cDNG Uncompressed";
+    if (word == "lossless_jpeg") return "cDNG Lossless";
+    if (word == "lossy_3to1") return "Lossy DNG 3:1";
+    if (word == "lossy_5to1") return "Lossy DNG 5:1";
+    if (word == "mlv") return "MLV";
+    if (word == "prores_hq") return "ProRes 422 HQ";
+    if (word == "prores") return "ProRes 422";
+    if (word == "prores_lt") return "ProRes 422 LT";
+    if (word == "prores_proxy") return "ProRes 422 Proxy";
+    if (word == "h264") return "H.264";
+    return word;
+}
 
 struct Rung {
     uint32_t width = 3840;
@@ -24,15 +63,16 @@ struct Rung {
     // The operator's overrides of the suggestion (saved with the mode, fields 4-6 of its text). Empty or 0 or -1 =
     // auto: the table decides.
     double upTo = 0.0;            // the fps this step serves up to; 0 = the table's cap
-    std::string compressionSet;   // none, lossless_jpeg, lossy_3to1 or lossy_5to1; empty = the table's cell
+    std::string formatSet;        // one of kFormatWords; empty = the Record format (cDNG and Lossy DNG: the table's compression)
     int log = -1;                 // CineMate Log when this step is applied: 1 on, 0 off, -1 = leave the camera's
 };
 
-// What this mode records with: the operator's compression, else the table's, else the default for its class.
+// The raw compression of this mode: the step's own when it names one, else the table's, else the default for its
+// class. The table's compression is what an auto step uses when the Record format is cDNG.
 inline std::string effectiveCompression(const Rung &r)
 {
-    if (!r.compressionSet.empty())
-        return r.compressionSet;
+    if (isRawCompressionWord(r.formatSet))
+        return r.formatSet;
     return !r.compression.empty() ? r.compression : (r.clearHdr ? "none" : "lossless_jpeg");
 }
 
@@ -48,7 +88,7 @@ inline Rung modeRung(uint32_t width, uint32_t height, uint32_t bits, bool clearH
 
 inline bool fieldsAuto(const Rung &r)
 {
-    return r.upTo <= 0.0 && r.compressionSet.empty() && r.log < 0;
+    return r.upTo <= 0.0 && r.formatSet.empty() && r.log < 0;
 }
 
 struct Ladder {
@@ -67,19 +107,25 @@ struct RungState {
     bool usable = false;       // the sanitiser keeps it in the current format and compression
     double modeCeiling = 0.0;  // the sanitiser's FPS ceiling (table, probe, lossless cap)
     // For the editor (filled when the reply is built, not by the chooser): the sensor window the mode reads,
-    // in native pixels (the probe's crop rectangle), its binning, and the FPS ceiling in each compression
-    // (none, lossless_jpeg, lossy_3to1, lossy_5to1; 0 = not available in that compression).
+    // in native pixels (the probe's crop rectangle), its binning, and the FPS ceiling in each format
+    // (kFormatWords; 0 = the mode cannot run in that format).
     uint32_t windowWidth = 0;
     uint32_t windowHeight = 0;
     uint32_t binning = 0;
     uint32_t rawWidth = 0;      // the frame the sensor delivers for the mode (the probe's size); 0 = the rung's own size
     uint32_t rawHeight = 0;
-    double ceilingBy[4] = { 0.0, 0.0, 0.0, 0.0 };
+    double ceilingBy[kFormatCount] = {};   // per kFormatWords
 };
 
 inline bool sameMode(const Rung &a, const Rung &b)
 {
     return a.width == b.width && a.height == b.height && a.bits == b.bits && a.clearHdr == b.clearHdr;
+}
+
+// A step is a mode and a format: the same mode may be listed once per format (auto is one value).
+inline bool sameStep(const Rung &a, const Rung &b)
+{
+    return sameMode(a, b) && a.formatSet == b.formatSet;
 }
 
 inline std::string classLabel(const Rung &r)  // "HDR16", "SDR12"
@@ -94,9 +140,10 @@ inline std::string label(const Rung &r)       // "4K Clear HDR 16-bit", "3840x20
     return size + (r.clearHdr ? " Clear HDR " : " SDR ") + std::to_string(r.bits) + "-bit";
 }
 
-// A list of modes as the settings and set_mode_ladder carry it: WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:COMPRESSION[:LOG]]]
+// A list of modes as the settings and set_mode_ladder carry it: WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:FORMAT[:LOG]]]
 // joined by ",". The three last fields are the operator's overrides of the suggestion; empty or "auto" = suggested.
-// UPTO is 1-280 fps, COMPRESSION none|lossless_jpeg|lossy_3to1|lossy_5to1, LOG on|off (the old ladder wrote 8, 10 or
+// UPTO is 1-280 fps, FORMAT none|lossless_jpeg|lossy_3to1|lossy_5to1|mlv|prores_hq|prores|prores_lt|prores_proxy|h264
+// (empty = the Record format; the four first are the old compression words and mean the same), LOG on|off (the old ladder wrote 8, 10 or
 // 12 for on and 0 for off). keepFields = false reads and drops them (an old mode_ladder.conf: its thresholds must not
 // come back).
 // Example: 3840x2160:16:hdr:25::on,3840x2160:12:sdr
@@ -115,7 +162,7 @@ inline bool parseModes(const std::string &text, std::vector<Rung> &out, std::str
         char *end = nullptr;
         const auto x = f.empty() ? std::string::npos : f[0].find('x');
         if (f.size() < 3 || f.size() > 6 || x == std::string::npos) {
-            error = "\"" + item + "\": expected WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:COMPRESSION[:LOG]]].";
+            error = "\"" + item + "\": expected WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:FORMAT[:LOG]]].";
             return false;
         }
         r.width = static_cast<uint32_t>(std::strtoul(f[0].c_str(), &end, 10));
@@ -138,11 +185,12 @@ inline bool parseModes(const std::string &text, std::vector<Rung> &out, std::str
                 r.upTo = v;
             }
             if (!isAuto(4)) {
-                if (f[4] != "none" && f[4] != "lossless_jpeg" && f[4] != "lossy_3to1" && f[4] != "lossy_5to1") {
-                    error = "\"" + item + "\": compression is none, lossless_jpeg, lossy_3to1, lossy_5to1 or auto.";
+                if (!isFormatWord(f[4])) {
+                    error = "\"" + item + "\": format is none, lossless_jpeg, lossy_3to1, lossy_5to1, mlv, prores_hq, prores, "
+                            "prores_lt, prores_proxy, h264 or auto.";
                     return false;
                 }
-                r.compressionSet = f[4];
+                r.formatSet = f[4];
             }
             if (!isAuto(5)) {
                 if (f[5] == "on" || f[5] == "8" || f[5] == "10" || f[5] == "12")
@@ -178,7 +226,7 @@ inline std::string modeKey(const Rung &r)
            (r.clearHdr ? "hdr" : "sdr");
 }
 
-// The enabled modes as saved, joined by ",": the short form of a mode while its three overrides are auto, else the
+// The enabled steps as saved, joined by ",": the short form of a step while its three overrides are auto, else the
 // long form with an empty field for each auto one (3840x2160:16:hdr:25::on).
 inline std::string modesText(const std::vector<Rung> &rungs)
 {
@@ -189,7 +237,7 @@ inline std::string modesText(const std::vector<Rung> &rungs)
             continue;
         // Fields after the last one set are left out ("3840x2160:16:hdr:25", not "...:25::").
         std::string fields = ":" + (r.upTo > 0.0 ? number(r.upTo) : std::string()) + ":" +
-                             r.compressionSet + ":" + (r.log < 0 ? "" : r.log ? "on" : "off");
+                             r.formatSet + ":" + (r.log < 0 ? "" : r.log ? "on" : "off");
         while (!fields.empty() && fields.back() == ':')
             fields.pop_back();
         text += fields;
@@ -262,6 +310,7 @@ struct StepInfo {
     bool neverUsed = false;   // an earlier step already holds every fps this one does
     double upToSuggested = 0.0;               // the table's cap for this step with its compression and Log as set
     std::string compressionSuggested;         // the table cell's compression
+    std::string format;                       // the step's format word as it records: the step's own, else the Record format's
     bool logEffective = false;                // Log in this step: the step's own, else the camera's
     bool logAvailable = false;                // the format can carry Log
     bool overMeasured = false;                // the step runs above the table's cap now (an UPTO above it is flagged by the step's own fields)
@@ -286,7 +335,8 @@ struct Lever {
 inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int running,
                           const std::vector<StepInfo> &info, const std::vector<PoolEntry> &pool,
                           const std::vector<std::string> &errors, const std::vector<std::string> &warnings,
-                          const std::vector<Lever> &levers = {}, unsigned targetMinutes = 25)
+                          const std::vector<Lever> &levers = {}, unsigned targetMinutes = 25,
+                          const std::string &recordFormat = "cdng", const std::string &recordFormatLabel = "cDNG")
 {
     const auto quote = [](const std::string &t) {  // labels and messages come from this file: ASCII
         std::string out = "\"";
@@ -304,8 +354,10 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
         return out + "]";
     };
     const auto ceilings = [](const RungState &st) {
-        return "{\"none\":" + number(st.ceilingBy[0]) + ",\"lossless_jpeg\":" + number(st.ceilingBy[1]) +
-               ",\"lossy_3to1\":" + number(st.ceilingBy[2]) + ",\"lossy_5to1\":" + number(st.ceilingBy[3]) + "}";
+        std::string out = "{";
+        for (size_t k = 0; k < kFormatCount; ++k)
+            out += std::string(k ? "," : "") + "\"" + kFormatWords[k] + "\":" + number(st.ceilingBy[k]);
+        return out + "}";
     };
     const auto mode = [&](const Rung &r, const RungState &st) {
         return "\"width\":" + std::to_string(r.width) + ",\"height\":" + std::to_string(r.height) +
@@ -325,6 +377,7 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
     std::string out = "{\"enabled\":" + std::string(l.enabled ? "true" : "false") +
         ",\"tdn\":" + (l.tdnOff ? "\"off_in_4k\"" : "\"keep\"") +
         ",\"order\":" + (l.manualOrder ? "\"manual\"" : "\"auto\"") +
+        ",\"record_format\":" + quote(recordFormat) + ",\"record_format_label\":" + quote(recordFormatLabel) +
         ",\"resolutions_text\":" + quote(modesText(l.rungs)) +
         ",\"aspects\":" + list(l.aspects) +
         ",\"ceiling\":" + number(top) + ",\"running_resolution\":" + std::to_string(running + 1) +
@@ -348,10 +401,14 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
                ",\"wall\":" + quote(info[i].wall) + ",\"never_used\":" + (info[i].neverUsed ? "true" : "false") +
                ",\"why\":" + quote(info[i].why) +
                ",\"mode\":" + quote(modeKey(r)) +
+               ",\"key\":" + quote(modeKey(r) + (r.formatSet.empty() ? "" : ":" + r.formatSet)) +
+               ",\"format_set\":" + quote(r.formatSet) + ",\"format\":" + quote(info[i].format) +
+               ",\"format_label\":" + quote(formatLabel(info[i].format)) +
                ",\"up_to_set\":" + number(r.upTo > 0.0 ? r.upTo : 0.0) + ",\"up_to_suggested\":" + number(info[i].upToSuggested) +
                ",\"over_measured\":" + (info[i].overMeasured || (r.upTo > 0.0 && r.upTo > info[i].upToSuggested + 0.0005) ? "true" : "false") +
-               ",\"compression_set\":" + quote(r.compressionSet) + ",\"compression_suggested\":" + quote(info[i].compressionSuggested) +
-               ",\"compression\":" + quote(effectiveCompression(r)) + ",\"ceilings\":" + ceilings(s[i]) +
+               ",\"compression_set\":" + quote(isRawCompressionWord(r.formatSet) ? r.formatSet : "") +
+               ",\"compression_suggested\":" + quote(info[i].compressionSuggested) +
+               ",\"compression\":" + quote(isRawCompressionWord(info[i].format) ? info[i].format : "") + ",\"ceilings\":" + ceilings(s[i]) +
                ",\"log_set\":\"" + logSet + "\",\"log\":" + (info[i].logEffective ? "true" : "false") +
                ",\"log_available\":" + (info[i].logAvailable ? "true" : "false") + ",\"lever_caps\":{";
         for (size_t k = 0; k < info[i].leverCaps.size(); ++k)
@@ -389,21 +446,22 @@ inline std::vector<Rung> nativeRungs(const Ladder &l, const std::vector<RungStat
     return out;
 }
 
-// One mode in or out of a saved list (enable_mode / disable_mode): enabling adds a mode the list lacks at the
-// end, disabling removes it. Every other rung, including another sensor's, stays as saved.
+// One mode in or out of a saved list (enable_mode / disable_mode): enabling adds an auto step for a mode the list
+// has no step of, at the end; disabling removes every step of the mode. Every other rung, including another
+// sensor's, stays as saved.
 inline void applyEdit(std::vector<Rung> &list, const std::vector<Rung> &edit, bool enable)
 {
     for (const Rung &mode : edit) {
-        const auto at = std::find_if(list.begin(), list.end(), [&](const Rung &r) { return sameMode(r, mode); });
-        if (enable && at == list.end()) {
+        const auto has = [&](const Rung &r) { return sameMode(r, mode); };
+        if (enable && std::none_of(list.begin(), list.end(), has)) {
             Rung added = mode;   // a mode enabled by itself starts with every field on auto
             added.upTo = 0.0;
-            added.compressionSet.clear();
+            added.formatSet.clear();
             added.log = -1;
             list.push_back(added);
         }
-        else if (!enable && at != list.end())
-            list.erase(at);
+        else if (!enable)
+            list.erase(std::remove_if(list.begin(), list.end(), has), list.end());
     }
 }
 
@@ -417,10 +475,11 @@ inline void validateModes(const Ladder &l, const std::vector<RungState> &s,
     size_t foreign = 0;
     for (size_t i = 0; i < l.rungs.size() && i < s.size(); ++i) {
         for (size_t j = 0; j < i; ++j)
-            if (sameMode(l.rungs[i], l.rungs[j]))
-                errors.push_back(label(l.rungs[i]) + " is listed twice.");
+            if (sameStep(l.rungs[i], l.rungs[j]))
+                errors.push_back(label(l.rungs[i]) + (l.rungs[i].formatSet.empty() ? "" : " " + formatLabel(l.rungs[i].formatSet)) +
+                                 " is listed twice.");
         if (!s[i].valid) {
-            const bool carried = std::any_of(saved.begin(), saved.end(), [&](const Rung &r) { return sameMode(r, l.rungs[i]); });
+            const bool carried = std::any_of(saved.begin(), saved.end(), [&](const Rung &r) { return sameStep(r, l.rungs[i]); });
             if (carried)
                 ++foreign;
             else
@@ -475,7 +534,8 @@ inline Ladder parseFile(const std::string &text)
 // Dynamic resolution: one enabled mode with what the camera knows about it right now.
 struct Candidate {
     Rung mode;
-    bool usable = false;    // the sanitiser keeps it in the current format
+    bool usable = false;    // the sanitiser keeps it in the step's format
+    std::string format;     // the step's format word as it records (kFormatWords): its own, else the Record format's
     bool crop = false;      // it reads a smaller window of the sensor than the full frame
     double cap = 0.0;       // the threshold: the fps up to which it is the mode chosen (its UPTO, else the table's step); 0 = not used. It chooses the mode, it never limits the fps
     double ceiling = 0.0;   // the sensor's own fps ceiling for it in its compression (the sanitiser's); 0 = not usable

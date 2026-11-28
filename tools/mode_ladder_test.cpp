@@ -304,9 +304,9 @@ int main()
         std::vector<Rung> r;
         std::string error;
         check(parseModes(longText, r, error) && r.size() == 4, "long form: parses");
-        check(r[0].upTo == 25 && r[0].compressionSet.empty() && r[0].log == 1, "long form: UPTO 25, compression auto, Log on");
-        check(r[1].upTo == 33 && r[1].compressionSet == "lossless_jpeg" && r[1].log == 1, "long form: all three set");
-        check(r[2].upTo == 50 && r[2].compressionSet.empty() && r[2].log == -1, "long form: only UPTO");
+        check(r[0].upTo == 25 && r[0].formatSet.empty() && r[0].log == 1, "long form: UPTO 25, compression auto, Log on");
+        check(r[1].upTo == 33 && r[1].formatSet == "lossless_jpeg" && r[1].log == 1, "long form: all three set");
+        check(r[2].upTo == 50 && r[2].formatSet.empty() && r[2].log == -1, "long form: only UPTO");
         check(fieldsAuto(r[3]), "short form: a mode with three fields is all auto");
         check(modesText(r) == "3840x2160:16:hdr:25::on,3840x2160:12:sdr:33:lossless_jpeg:on,1920x1080:12:sdr:50,1920x1080:10:sdr",
               "long form: prints the long form for a set mode, short for an auto one");
@@ -315,7 +315,7 @@ int main()
         check(parseModes("3840x2160:12:sdr:auto:auto:auto,1920x1080:12:sdr:::", again, error) && modesText(again) == "3840x2160:12:sdr,1920x1080:12:sdr",
               "auto words and empty fields are auto: the short form is printed");
         check(modesText(fromText(true, kModes, "").rungs) == kModes, "short form while every field is auto");
-        check(parseModes("3840x2160:12:sdr:25:none:8", r, error) && r[0].log == 1 && r[0].compressionSet == "none", "legacy Log word 8 is on");
+        check(parseModes("3840x2160:12:sdr:25:none:8", r, error) && r[0].log == 1 && r[0].formatSet == "none", "legacy Log word 8 is on");
         check(parseModes("3840x2160:12:sdr:25:none:12", r, error) && r[0].log == 1, "legacy Log word 12 is on");
         check(parseModes("3840x2160:12:sdr:25:none:0", r, error) && r[0].log == 0, "legacy Log word 0 is off");
         for (const char *bad : { "3840x2160:12:sdr:0", "3840x2160:12:sdr:281", "3840x2160:12:sdr:x", "3840x2160:12:sdr:25:zip",
@@ -340,9 +340,9 @@ int main()
         step.upTo = 60;
         check(stepCap(step, true, 40, 33) == 40, "stepCap: UPTO never exceeds the mode's ceiling");
         check(stepCap(step, false, 40, 33) == 0, "stepCap: a mode the format cannot run stays 0");
-        step.compressionSet = "none";
+        step.formatSet = "none";
         check(effectiveCompression(step) == "none", "effectiveCompression: the set one wins over the table's");
-        step.compressionSet.clear();
+        step.formatSet.clear();
         step.compression = "lossless_jpeg";
         check(effectiveCompression(step) == "lossless_jpeg", "effectiveCompression: auto is the table's");
 
@@ -377,7 +377,7 @@ int main()
         std::vector<RungState> st(2);
         for (RungState &x : st) { x.valid = x.usable = true; x.modeCeiling = 30; x.ceilingBy[0] = 30; }
         std::vector<StepInfo> info(2);
-        info[0].upToSuggested = 20; info[0].compressionSuggested = "none"; info[0].logEffective = true; info[0].logAvailable = true;
+        info[0].upToSuggested = 20; info[0].compressionSuggested = "none"; info[0].format = "none"; info[0].logEffective = true; info[0].logAvailable = true;
         const std::string json = toJson(l, st, 0, info, {}, {}, {});
         check(contains(json, "\"order\":\"manual\"") && contains(json, "\"resolutions_text\":\"3840x2160:16:hdr:25::on,1920x1080:12:sdr\""),
               "toJson: order and the long resolutions_text");
@@ -440,6 +440,112 @@ int main()
         parseModes("3840x2160:12:sdr", edit, error);
         applyEdit(list, edit, false);
         check(modesText(list) == "1920x1080:12:sdr:50", "applyEdit: a disabled mode leaves with its fields");
+    }
+
+    // ---- a format per step (round 3) ----
+    {
+        std::string error;
+        std::vector<Rung> r;
+        // every format word parses and prints back
+        for (const char *word : kFormatWords) {
+            const std::string text = std::string("3840x2160:10:sdr:30:") + word;
+            check(parseModes(text, r, error) && r[0].formatSet == word && modesText(r) == text,
+                  (std::string("format word parses and prints: ") + word).c_str());
+        }
+        check(!parseModes("3840x2160:10:sdr:30:prores_422", r, error) && contains(error, "format"), "an unknown format word is refused");
+        // the old compression words read the same, and an old text is unchanged
+        check(parseModes("3840x2160:16:hdr:25:none:on,3840x2160:12:sdr::lossy_5to1,1920x1080:12:sdr", r, error) &&
+                  r[0].formatSet == "none" && r[1].formatSet == "lossy_5to1" && r[2].formatSet.empty() &&
+                  modesText(r) == "3840x2160:16:hdr:25:none:on,3840x2160:12:sdr::lossy_5to1,1920x1080:12:sdr",
+              "old compression words keep their place and meaning");
+        check(effectiveCompression(r[1]) == "lossy_5to1" && effectiveCompression(r[2]) == "lossless_jpeg", "effectiveCompression: the step's word, else the default");
+        Rung proRes;
+        proRes.formatSet = "prores_hq";
+        check(effectiveCompression(proRes) == "lossless_jpeg", "effectiveCompression: a ProRes step has no raw compression of its own");
+        check(parseModes("1920x1080:10:sdr:::off", r, error) && modesText(r) == "1920x1080:10:sdr:::off", "log only, format auto");
+        check(parseModes("1920x1080:10:sdr::h264:off", r, error) && r[0].formatSet == "h264" && r[0].log == 0, "h264 with Log off");
+        // the same mode twice: allowed with another format, refused with the same (auto is one value)
+        std::vector<RungState> st(2);
+        for (RungState &x : st) x.valid = x.usable = true;
+        Ladder l;
+        std::vector<std::string> errors, warnings;
+        check(parseModes("3840x2160:10:sdr:30:lossless_jpeg,3840x2160:10:sdr:50:prores", l.rungs, error), "same mode, two formats parses");
+        validateModes(l, st, errors, warnings);
+        check(errors.empty(), "same mode with two formats is accepted");
+        errors.clear();
+        parseModes("3840x2160:10:sdr:30:prores,3840x2160:10:sdr:50:prores", l.rungs, error);
+        validateModes(l, st, errors, warnings);
+        check(errors.size() == 1 && contains(errors[0], "listed twice"), "same mode, same format is listed twice");
+        errors.clear();
+        parseModes("3840x2160:10:sdr:30,3840x2160:10:sdr:50", l.rungs, error);
+        validateModes(l, st, errors, warnings);
+        check(errors.size() == 1 && contains(errors[0], "listed twice"), "same mode, both auto is listed twice");
+        errors.clear();
+        parseModes("3840x2160:10:sdr:30,3840x2160:10:sdr:50:prores", l.rungs, error);
+        validateModes(l, st, errors, warnings);
+        check(errors.empty(), "same mode, auto and a format is accepted");
+        // a saved foreign step is carried by mode and format
+        st[1].valid = false;
+        errors.clear();
+        validateModes(l, st, errors, warnings, { l.rungs[1] });
+        check(errors.empty(), "a carried step of another sensor is kept");
+        errors.clear();
+        Rung other = l.rungs[1];
+        other.formatSet = "h264";
+        validateModes(l, st, errors, warnings, { other });
+        check(errors.size() == 1, "a carried step is matched on mode and format");
+        // applyEdit with repeats
+        std::vector<Rung> list, edit;
+        parseModes("3840x2160:10:sdr:30:lossless_jpeg,3840x2160:10:sdr:50:prores,1920x1080:10:sdr", list, error);
+        parseModes("3840x2160:10:sdr", edit, error);
+        applyEdit(list, edit, true);
+        check(list.size() == 3, "enable_mode adds nothing when the mode has a step in some format");
+        applyEdit(list, edit, false);
+        check(modesText(list) == "1920x1080:10:sdr", "disable_mode removes every step of the mode");
+        parseModes("1920x1080:12:sdr", edit, error);
+        applyEdit(list, edit, true);
+        check(modesText(list) == "1920x1080:10:sdr,1920x1080:12:sdr", "enable_mode adds an auto step for a new mode");
+        Rung a, b;
+        a.formatSet = "prores";
+        check(!sameStep(a, b) && sameMode(a, b) && sameStep(a, a), "sameStep: mode and format");
+        // JSON
+        {
+            Ladder one;
+            parseModes("3840x2160:10:sdr:30:prores_hq", one.rungs, error);
+            RungState state;
+            state.valid = state.usable = true;
+            state.modeCeiling = 30;
+            state.ceilingBy[5] = 30;
+            StepInfo info;
+            info.format = "prores_hq";
+            const std::string json = toJson(one, { state }, 0, { info }, {}, {}, {}, {}, 25, "prores", "ProRes 422 HQ");
+            check(contains(json, "\"record_format\":\"prores\",\"record_format_label\":\"ProRes 422 HQ\""), "toJson: record_format and label at the top");
+            check(contains(json, "\"key\":\"3840x2160:10:sdr:prores_hq\",\"format_set\":\"prores_hq\",\"format\":\"prores_hq\",\"format_label\":\"ProRes 422 HQ\""),
+                  "toJson: key, format_set, format, format_label");
+            check(contains(json, "\"ceilings\":{\"none\":0,\"lossless_jpeg\":0,\"lossy_3to1\":0,\"lossy_5to1\":0,\"mlv\":0,\"prores_hq\":30,"
+                                 "\"prores\":0,\"prores_lt\":0,\"prores_proxy\":0,\"h264\":0}"),
+                  "toJson: ceilings per format word");
+            check(contains(json, "\"compression_set\":\"\",") && contains(json, "\"compression\":\"\","),
+                  "toJson: compression fields are empty for a ProRes step");
+            Ladder raw;
+            parseModes("3840x2160:10:sdr:30:lossy_3to1,3840x2160:10:sdr", raw.rungs, error);
+            StepInfo i0, i1;
+            i0.format = "lossy_3to1";
+            i1.format = "lossless_jpeg";
+            const std::string rawJson = toJson(raw, { state, state }, 0, { i0, i1 }, {}, {}, {});
+            check(contains(rawJson, "\"key\":\"3840x2160:10:sdr:lossy_3to1\"") && contains(rawJson, "\"key\":\"3840x2160:10:sdr\"") &&
+                      contains(rawJson, "\"compression_set\":\"lossy_3to1\"") && contains(rawJson, "\"compression\":\"lossless_jpeg\""),
+                  "toJson: raw steps keep compression_set/compression as copies; an auto step's key is its mode");
+        }
+        // the chooser takes the step, not the mode
+        {
+            std::vector<Candidate> c(2);
+            parseModes("3840x2160:10:sdr:30:lossless_jpeg,3840x2160:10:sdr:50:prores", l.rungs, error);
+            c[0].mode = l.rungs[0]; c[0].usable = true; c[0].cap = 30; c[0].format = "lossless_jpeg";
+            c[1].mode = l.rungs[1]; c[1].usable = true; c[1].cap = 50; c[1].format = "prores";
+            check(chooseMode(c, 25, true) == 0 && chooseMode(c, 40, true) == 1 && chooseMode(c, 60, true) == 1,
+                  "chooseMode: the same mode in two formats is two steps");
+        }
     }
 
     std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "PASSED", g_failed);

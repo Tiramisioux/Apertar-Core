@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <memory>
+#include <optional>
 #include <vector>
 #include "ProresColorProfile.hpp"
 
@@ -200,6 +201,15 @@ struct CaptureSettings {
     CdngLog cdngLog = CdngLog::Off;
     LossyDngRatio lossyDngRatio = LossyDngRatio::R3;
     ProresProfile proresProfile = ProresProfile::Standard;
+    // Dynamic resolution: the operator's Record format while a ladder step records in another one (the four fields
+    // above then hold the step's). Empty = the running format is the Record format. Persistence writes the Record
+    // format, so a step never changes what the camera starts in or the other format's saved profile.
+    struct RecordFormatChoice {
+        RecordingFormat format = RecordingFormat::Cdng;
+        LossyDngRatio lossyDngRatio = LossyDngRatio::R3;
+        ProresProfile proresProfile = ProresProfile::Standard;
+    };
+    std::optional<RecordFormatChoice> recordChoice;
     ProresColorProfile proresColorProfile = ProresColorProfile::Standard;
     ProresColorProfile cdngPreviewColorProfile = ProresColorProfile::Standard;
     std::shared_ptr<const PreviewExposureReference> previewExposureReference; // Active ISP, not saved settings.
@@ -400,6 +410,26 @@ inline const char *toString(ProresProfile profile)
     case ProresProfile::Proxy: return "proxy";
     }
     return "422";
+}
+
+// The Record format: the operator's, which a ladder step's format does not change (see recordChoice).
+inline CaptureSettings::RecordFormatChoice recordChoiceOf(const CaptureSettings &settings)
+{
+    if (settings.recordChoice)
+        return *settings.recordChoice;
+    return { settings.recordingFormat, settings.lossyDngRatio, settings.proresProfile };
+}
+
+// The settings with the running format put back to the Record format (what is saved, and what a manual pick starts from).
+inline CaptureSettings inRecordFormat(CaptureSettings settings)
+{
+    if (settings.recordChoice) {
+        settings.recordingFormat = settings.recordChoice->format;
+        settings.lossyDngRatio = settings.recordChoice->lossyDngRatio;
+        settings.proresProfile = settings.recordChoice->proresProfile;
+        settings.recordChoice.reset();
+    }
+    return settings;
 }
 
 inline const char *toString(PhotoCaptureFormat format)

@@ -3214,34 +3214,116 @@ void applyClearHdrCompression(CaptureSettings &next, bool wasClearHdr)
         next.cdngCompression = next.clearHdr ? CdngCompression::Uncompressed : CdngCompression::LosslessJpeg;
 }
 
-// The table's cell names the raw format of a mode: uncompressed or lossless cDNG. Unnamed means the default:
-// Clear HDR uncompressed, SDR lossless. The ceilings of the lossy ratios (fillRungExtrasLocked) are asked through
-// here too. Lossy DNG and MLV keep the operator's setting when the ladder picks a mode.
-void applyRungFormat(CaptureSettings &settings, const ladder::Rung &rung)
+// The format word of a recording format as the ladder texts name it (ladder::kFormatWords).
+std::string formatWordFor(RecordingFormat format, CdngCompression compression, LossyDngRatio ratio, ProresProfile profile)
 {
-    if (settings.recordingFormat != RecordingFormat::Cdng)   // lossy DNG and MLV keep the operator's setting
-        return;
-    const std::string compression = ladder::effectiveCompression(rung);
-    if (compression == "lossy_3to1" || compression == "lossy_5to1") {
-        settings.recordingFormat = RecordingFormat::LossyDng;
-        settings.lossyDngRatio = compression == "lossy_5to1" ? LossyDngRatio::R5 : LossyDngRatio::R3;
-    } else {
-        settings.recordingFormat = RecordingFormat::Cdng;
-        settings.cdngCompression = compression == "none" ? CdngCompression::Uncompressed : CdngCompression::LosslessJpeg;
+    switch (format) {
+    case RecordingFormat::Cdng: return compression == CdngCompression::LosslessJpeg ? "lossless_jpeg" : "none";
+    case RecordingFormat::LossyDng: return ratio == LossyDngRatio::R5 ? "lossy_5to1" : "lossy_3to1";
+    case RecordingFormat::Mlv: return "mlv";
+    case RecordingFormat::H264: return "h264";
+    case RecordingFormat::Prores:
+        return profile == ProresProfile::HQ ? "prores_hq" : profile == ProresProfile::LT ? "prores_lt"
+             : profile == ProresProfile::Proxy ? "prores_proxy" : "prores";
     }
+    return "none";
 }
 
-// The compression of the raw format in use, for the running line.
+std::string formatWordOf(const CaptureSettings &settings)
+{
+    return formatWordFor(settings.recordingFormat, settings.cdngCompression, settings.lossyDngRatio, settings.proresProfile);
+}
+
+// The recording format a format word names.
+RecordingFormat recordingFormatOfWord(const std::string &word)
+{
+    if (word == "lossy_3to1" || word == "lossy_5to1") return RecordingFormat::LossyDng;
+    if (word == "mlv") return RecordingFormat::Mlv;
+    if (word == "h264") return RecordingFormat::H264;
+    if (word.rfind("prores", 0) == 0) return RecordingFormat::Prores;
+    return RecordingFormat::Cdng;
+}
+
+// The format an auto step records in: Lossy DNG, MLV, ProRes (the Record profile) and H.264 as the Record format has
+// them; cDNG takes the table's compression (tableCompression, the step's own cell or the default for its class).
+std::string autoFormatWord(const CaptureSettings &settings, const ladder::Rung &rung)
+{
+    const CaptureSettings::RecordFormatChoice record = recordChoiceOf(settings);
+    if (record.format == RecordingFormat::Cdng)
+        return ladder::effectiveCompression(rung);
+    return formatWordFor(record.format, CdngCompression::Uncompressed, record.lossyDngRatio, record.proresProfile);
+}
+
+// What a step records in: its own format, else the Record format's.
+std::string stepFormatWord(const CaptureSettings &settings, const ladder::Rung &rung)
+{
+    return rung.formatSet.empty() ? autoFormatWord(settings, rung) : rung.formatSet;
+}
+
+// The word of the Record format for the reply: cdng, lossy_dng, mlv, prores or h264, and its label.
+std::string recordFormatName(const CaptureSettings &settings)
+{
+    switch (recordChoiceOf(settings).format) {
+    case RecordingFormat::Cdng: return "cdng";
+    case RecordingFormat::LossyDng: return "lossy_dng";
+    case RecordingFormat::Mlv: return "mlv";
+    case RecordingFormat::H264: return "h264";
+    case RecordingFormat::Prores: return "prores";
+    }
+    return "cdng";
+}
+
+std::string recordFormatLabel(const CaptureSettings &settings)
+{
+    const CaptureSettings::RecordFormatChoice record = recordChoiceOf(settings);
+    if (record.format == RecordingFormat::Cdng)
+        return "cDNG";
+    return ladder::formatLabel(formatWordFor(record.format, CdngCompression::Uncompressed, record.lossyDngRatio, record.proresProfile));
+}
+
+// Puts a step's format word into the running fields.
+void setFormatByWord(CaptureSettings &settings, const std::string &word)
+{
+    settings.recordingFormat = recordingFormatOfWord(word);
+    if (word == "none" || word == "lossless_jpeg")
+        settings.cdngCompression = word == "none" ? CdngCompression::Uncompressed : CdngCompression::LosslessJpeg;
+    else if (word == "lossy_3to1" || word == "lossy_5to1")
+        settings.lossyDngRatio = word == "lossy_5to1" ? LossyDngRatio::R5 : LossyDngRatio::R3;
+    else if (word.rfind("prores", 0) == 0)
+        settings.proresProfile = word == "prores_hq" ? ProresProfile::HQ : word == "prores_lt" ? ProresProfile::LT
+            : word == "prores_proxy" ? ProresProfile::Proxy : ProresProfile::Standard;
+}
+
+// Applies a step's format. Its own, else the Record format's (cDNG: the table's compression). The Record format is
+// kept in recordChoice while the step runs another one, so the next auto step, a restart and the saved profiles
+// still see the operator's format.
+void applyRungFormat(CaptureSettings &settings, const ladder::Rung &rung)
+{
+    const CaptureSettings::RecordFormatChoice record = recordChoiceOf(settings);
+    setFormatByWord(settings, stepFormatWord(settings, rung));
+    const bool same = settings.recordingFormat == record.format &&
+        (record.format != RecordingFormat::LossyDng || settings.lossyDngRatio == record.lossyDngRatio) &&
+        (record.format != RecordingFormat::Prores || settings.proresProfile == record.proresProfile);
+    if (same)
+        settings.recordChoice.reset();
+    else
+        settings.recordChoice = record;
+}
+
+// The raw format in use, for the running line.
 std::string compressionLabel(const CaptureSettings &settings)
 {
     if (settings.recordingFormat == RecordingFormat::LossyDng)
         return settings.lossyDngRatio == LossyDngRatio::R5 ? "Lossy 5:1" : "Lossy 3:1";
     if (settings.recordingFormat == RecordingFormat::Mlv)
         return "MLV";
+    if (settings.recordingFormat == RecordingFormat::Prores || settings.recordingFormat == RecordingFormat::H264)
+        return ladder::formatLabel(formatWordOf(settings));
     return settings.cdngCompression == CdngCompression::LosslessJpeg ? "Lossless JPEG" : "Uncompressed";
 }
 
-// The table's name for the raw format in use; null for MLV, which the table has no rows for (the mode's suggestion stands).
+// The table's name for the raw format in use; null for MLV (the table has no rows for it: the mode's suggestion
+// stands) and for ProRes and H.264 (no table).
 const char *tableCompression(const CaptureSettings &settings)
 {
     if (settings.recordingFormat == RecordingFormat::LossyDng)
@@ -3249,6 +3331,48 @@ const char *tableCompression(const CaptureSettings &settings)
     if (settings.recordingFormat == RecordingFormat::Mlv)
         return nullptr;
     return settings.cdngCompression == CdngCompression::LosslessJpeg ? "lossless_jpeg" : "none";
+}
+
+// The limits table has rows for the raw formats; MLV takes the mode's suggestion. ProRes and H.264 have none: a step
+// in them serves up to the sensor's ceiling in that format.
+bool tableCoversFormat(const std::string &word)
+{
+    return !ladder::isProcessedFormatWord(word);
+}
+
+// A step is the running one when its mode and its format are the running ones. An auto step in cDNG or Lossy DNG
+// matches either: the table's compression may have moved under it (a lever), and the next apply puts it right.
+bool candidateFormatIsRunning(const ladder::Candidate &c, const CaptureSettings &s)
+{
+    if (!c.mode.formatSet.empty())
+        return c.format == formatWordOf(s);
+    const auto raw = [](RecordingFormat f) { return f == RecordingFormat::Cdng || f == RecordingFormat::LossyDng; };
+    const RecordingFormat want = recordingFormatOfWord(c.format);
+    if (raw(s.recordingFormat) && raw(want))
+        return true;
+    return s.recordingFormat == want && (want != RecordingFormat::Prores || c.format == formatWordOf(s));
+}
+
+bool candidateIsRunning(const ladder::Candidate &c, const CaptureSettings &s)
+{
+    return c.mode.width == s.resolution.width && c.mode.height == s.resolution.height && c.mode.bits == s.rawBitDepth &&
+        c.mode.clearHdr == s.clearHdr && candidateFormatIsRunning(c, s);
+}
+
+// Whether moving from one settings to the other needs the pipeline restarted: another mode, preview denoise tuning,
+// Log, recording format or ProRes profile. A change of the raw compression alone does not.
+bool modeRestartNeeded(const CaptureSettings &a, const CaptureSettings &b)
+{
+    return a.resolution.width != b.resolution.width || a.resolution.height != b.resolution.height ||
+        a.rawBitDepth != b.rawBitDepth || a.clearHdr != b.clearHdr || a.previewTdn != b.previewTdn || a.cdngLog != b.cdngLog ||
+        a.recordingFormat != b.recordingFormat || (a.recordingFormat == RecordingFormat::Prores && a.proresProfile != b.proresProfile);
+}
+
+// The ladder owns the compression only while the Record format is cDNG or Lossy DNG.
+bool recordIsRawDng(const CaptureSettings &settings)
+{
+    const RecordingFormat record = recordChoiceOf(settings).format;
+    return record == RecordingFormat::Cdng || record == RecordingFormat::LossyDng;
 }
 
 constexpr const char *kLadderOwnsCompression =
@@ -11657,6 +11781,7 @@ bool CameraController::setResolution(Resolution resolution)
         return false;
     }
     const bool ladderWasActive = ladderActiveForLocked(settings_);   // a manual pick pins the mode (ladderOverride_)
+    const CaptureSettings home = inRecordFormat(settings_);   // a manual pick records in the Record format, not a step's
 
     if (!validateResolution(resolution))
         return false;
@@ -11664,7 +11789,7 @@ bool CameraController::setResolution(Resolution resolution)
     const SensorFamily sensorFamily = (!simulateCamera_ && session_)
         ? session_->sensorFamily()
         : SensorFamily::Unknown;
-    CaptureSettings current = sanitizeSettingsForSensor(settings_, sensorFamily, (!simulateCamera_ && session_ && session_->monochromeSensor()));
+    CaptureSettings current = sanitizeSettingsForSensor(home, sensorFamily, (!simulateCamera_ && session_ && session_->monochromeSensor()));
     if (sensorFamily == SensorFamily::Imx585) {
         // An explicit size must be a mode of the current class (bit depth, Clear HDR); derived changes
         // (bit depth, Clear HDR) take the nearest row in the sanitiser, except Clear HDR on: setClearHdr starts at 3840x2160.
@@ -11676,7 +11801,7 @@ bool CameraController::setResolution(Resolution resolution)
             return false;
         }
     }
-    CaptureSettings requested = settings_;
+    CaptureSettings requested = home;
     requested.resolution = resolution;
     requested = sanitizeSettingsForSensor(requested, sensorFamily, (!simulateCamera_ && session_ && session_->monochromeSensor()));
     if (current.resolution.width == requested.resolution.width &&
@@ -11686,7 +11811,7 @@ bool CameraController::setResolution(Resolution resolution)
         return true;
     }
 
-    CaptureSettings next = settings_;
+    CaptureSettings next = home;
     next.resolution = resolution;
     const bool overrideBefore = ladderOverride_;
     ladderOverride_ = ladderWasActive || overrideBefore;   // pinned until the next fps change
@@ -11757,10 +11882,11 @@ bool CameraController::ladderStepInTake(double fps) const
     // Only when the running resolution cannot hold it: a ramp inside the mode's range stays one clip (a ramp down
     // returns to a better resolution after the take, restoreFpsAfterRampLocked).
     // The step's threshold (not its sensor ceiling) says whether the running mode is the one for that fps.
+    // A ramp never changes the recording format: a step in another format is not a candidate here.
+    std::vector<ladder::Candidate> running = candidatesLocked(modeLadder_, settings_);
     double runningCap = 0.0;
-    for (const ladder::Candidate &c : candidatesLocked(modeLadder_, settings_))
-        if (c.usable && c.mode.width == settings_.resolution.width && c.mode.height == settings_.resolution.height &&
-            c.mode.bits == settings_.rawBitDepth && c.mode.clearHdr == settings_.clearHdr) {
+    for (const ladder::Candidate &c : running)
+        if (c.usable && candidateIsRunning(c, settings_)) {
             runningCap = c.cap;
             break;
         }
@@ -11768,13 +11894,14 @@ bool CameraController::ladderStepInTake(double fps) const
         return false;
     CaptureSettings probe = settings_;
     probe.fps = fps;
-    const std::vector<ladder::Candidate> candidates = candidatesLocked(modeLadder_, probe);
+    std::vector<ladder::Candidate> candidates = candidatesLocked(modeLadder_, probe);
+    for (ladder::Candidate &c : candidates)
+        if (!candidateFormatIsRunning(c, settings_))
+            c.usable = false;
     const int index = ladder::chooseMode(candidates, fps, modeLadder_.manualOrder);
     if (index < 0)
         return false;
-    const ladder::Rung &rung = candidates[static_cast<size_t>(index)].mode;
-    return rung.width != settings_.resolution.width || rung.height != settings_.resolution.height ||
-        rung.bits != settings_.rawBitDepth || rung.clearHdr != settings_.clearHdr;
+    return !candidateIsRunning(candidates[static_cast<size_t>(index)], settings_);
 }
 
 bool CameraController::applyFpsStepLocked(double effectiveFps, bool rampingTake, bool commit, const CaptureSettings *rung)
@@ -11810,9 +11937,11 @@ bool CameraController::applyFpsStepLocked(double effectiveFps, bool rampingTake,
         next.resolution = rung->resolution;
         next.rawBitDepth = rung->rawBitDepth;
         next.clearHdr = rung->clearHdr;
-        next.recordingFormat = rung->recordingFormat;   // the resolution's own compression (applyRungFormat)
+        next.recordingFormat = rung->recordingFormat;   // the step's own format (applyRungFormat)
         next.cdngCompression = rung->cdngCompression;
         next.lossyDngRatio = rung->lossyDngRatio;
+        next.proresProfile = rung->proresProfile;       // a ProRes step's profile
+        next.recordChoice = rung->recordChoice;         // the Record format stays the operator's (ladderRewriteLocked)
         next.cdngLog = rung->cdngLog;                   // the step's own Log, else the camera's (ladderRewriteLocked)
         next.previewTdn = rung->previewTdn;             // the TDN option's choice for the mode
         next.dynresTdnRestore = rung->dynresTdnRestore;
@@ -11895,11 +12024,13 @@ std::vector<ladder::RungState> CameraController::ladderStatesLocked(const ladder
         probe.resolution = Resolution{ rung.width, rung.height };
         probe.rawBitDepth = rung.bits;
         probe.clearHdr = rung.clearHdr;
-        applyRungFormat(probe, rung);                       // the resolution's own compression
+        applyRungFormat(probe, rung);                       // the step's own format
         probe.fps = 280.0;                                  // ask for the most; the sanitiser answers the ceiling
         const CaptureSettings kept = sanitizeSettingsForSensor(probe, family, (!simulateCamera_ && session_ && session_->monochromeSensor()));
+        // ProRes and H.264 are 10-bit sensor modes: the sanitiser moves any other mode, so it does not keep it.
         const bool same = kept.resolution.width == rung.width && kept.resolution.height == rung.height &&
-            kept.rawBitDepth == rung.bits && kept.clearHdr == rung.clearHdr && !unsupportedRecordingSettings(kept);
+            kept.rawBitDepth == rung.bits && kept.clearHdr == rung.clearHdr && kept.recordingFormat == probe.recordingFormat &&
+            !unsupportedRecordingSettings(kept);
         return std::make_pair(same, same ? kept.fps : 0.0);   // the sanitiser has applied the lossless limit
     };
     std::vector<ladder::RungState> states;
@@ -11907,7 +12038,10 @@ std::vector<ladder::RungState> CameraController::ladderStatesLocked(const ladder
         CaptureSettings reference = base;                   // uncompressed cDNG: a mode of this sensor at all?
         reference.recordingFormat = RecordingFormat::Cdng;
         reference.cdngCompression = CdngCompression::Uncompressed;
-        const bool valid = keeps(reference, rung).first;
+        reference.recordChoice.reset();
+        ladder::Rung bare = rung;
+        bare.formatSet = "none";
+        const bool valid = keeps(reference, bare).first;
         const auto [usable, ceiling] = keeps(base, rung);
         states.push_back({ valid, valid && usable, ceiling });
     }
@@ -11947,12 +12081,12 @@ sustained::Context CameraController::limitContextLocked(const CaptureSettings &s
     return context;
 }
 
-// The context of one step: the camera's, with the step's own Log when it sets one and the format can carry Log.
+// The context of one step: the camera's, with the step's own Log when it sets one and its format can carry Log.
 sustained::Context CameraController::stepContextLocked(const sustained::Context &context, const ladder::Rung &rung,
-                                                        const CaptureSettings &settings) const
+                                                        RecordingFormat format) const
 {
     sustained::Context out = context;
-    if (rung.log >= 0 && cdngLogAvailable(settings.recordingFormat))
+    if (rung.log >= 0 && cdngLogAvailable(format))
         out.log = rung.log != 0;
     return out;
 }
@@ -12028,20 +12162,25 @@ std::vector<ladder::Candidate> CameraController::candidatesLocked(const ladder::
         if (aspect > 0.0 && std::abs(double(rung.width) / rung.height / aspect - 1.0) > 0.02)
             continue;
         const sustained::Mode mode = limitModeLocked(rung);
-        const sustained::Context stepContext = stepContextLocked(context, rung, base);   // the step's own Log
+        const RecordingFormat kind = rung.formatSet.empty() ? recordChoiceOf(base).format : recordingFormatOfWord(rung.formatSet);
+        const sustained::Context stepContext = stepContextLocked(context, rung, kind);   // the step's own Log
         const sustained::Limit row = sustained::limitFor(stepContext, mode);
         ladder::Candidate c;
         c.mode = rung;
         c.mode.compression = !recordingCapabilities().rawCompression ? "none" : row.found ? row.compression : "";   // no lossless on this board
-        if (!recordingCapabilities().rawCompression)
-            c.mode.compressionSet.clear();
+        if (!recordingCapabilities().rawCompression && ladder::isRawCompressionWord(c.mode.formatSet))
+            c.mode.formatSet.clear();
+        c.format = stepFormatWord(base, c.mode);   // the step's own, else the Record format's (cDNG: the table's compression)
         ladder::Ladder single;
         single.rungs.push_back(c.mode);
-        const ladder::RungState state = ladderStatesLocked(single, base).front();   // the ceiling in the step's compression
+        const ladder::RungState state = ladderStatesLocked(single, base).front();   // the ceiling in the step's format
         c.usable = state.usable;
         c.crop = window(rung) < full;
-        const std::string compression = ladder::effectiveCompression(c.mode);   // the step's own, else the table's
-        const double table = state.usable ? sustained::capFor(stepContext, mode, state.modeCeiling, compression.c_str()).fps : 0.0;
+        double table = 0.0;
+        if (state.usable)
+            table = tableCoversFormat(c.format)
+                ? sustained::capFor(stepContext, mode, state.modeCeiling, c.format == "mlv" ? nullptr : c.format.c_str()).fps
+                : sustained::stepDown(state.modeCeiling);   // ProRes, H.264: the sensor's ceiling in that format
         c.cap = ladder::stepCap(rung, state.usable, state.modeCeiling, table);   // the operator's UPTO, else the table
         c.ceiling = state.usable ? std::max(state.modeCeiling, 0.0) : 0.0;       // the sensor's limit, which the sanitiser holds
         out.push_back(c);
@@ -12049,10 +12188,10 @@ std::vector<ladder::Candidate> CameraController::candidatesLocked(const ladder::
     return out;
 }
 
-// Active: switched on, a raw video format, and at least one mode this sensor and format can run.
+// Active: switched on, video (not stills), and at least one step this sensor and its format can run.
 bool CameraController::ladderActiveForLocked(const CaptureSettings &base) const
 {
-    return modeLadder_.enabled && !ladderOverride_ && !base.photoModeEnabled && !isProcessedVideoFormat(base.recordingFormat) &&
+    return modeLadder_.enabled && !ladderOverride_ && !base.photoModeEnabled &&
            ladder::chooseMode(candidatesLocked(modeLadder_, base), 0.0, modeLadder_.manualOrder) >= 0;
 }
 
@@ -12069,6 +12208,7 @@ bool CameraController::ladderRewriteLocked(CaptureSettings &next) const
         return false;
     const ladder::Candidate &pick = candidates[static_cast<size_t>(index)];
     const ladder::Rung &rung = pick.mode;
+    const std::string formatBefore = formatWordOf(next);
     bool changed = next.resolution.width != rung.width || next.resolution.height != rung.height ||
         next.rawBitDepth != rung.bits || next.clearHdr != rung.clearHdr;
     const ladder::TdnChoice tdn = ladder::tdnForMode(modeLadder_.tdnOff, !limitModeLocked(rung).binned, next.previewTdn,
@@ -12080,6 +12220,8 @@ bool CameraController::ladderRewriteLocked(CaptureSettings &next) const
     next.rawBitDepth = rung.bits;
     next.clearHdr = rung.clearHdr;
     applyRungFormat(next, rung);
+    // A format change needs a pipeline restart, like a mode change (F7: never inside a take, and this runs between takes only).
+    changed = changed || formatWordOf(next) != formatBefore;
     // The step's own Log (only where the format can carry it); auto leaves the camera's.
     if (rung.log >= 0 && cdngLogAvailable(next.recordingFormat)) {
         const CdngLog log = rung.log ? CdngLog::Auto : CdngLog::Off;
@@ -12102,13 +12244,13 @@ bool CameraController::ladderReapplyLocked()
     CaptureSettings next = settings_;
     const bool modeChanged = ladderRewriteLocked(next);
     if (!modeChanged && next.recordingFormat == settings_.recordingFormat && next.cdngCompression == settings_.cdngCompression &&
-        next.lossyDngRatio == settings_.lossyDngRatio && next.cdngLog == settings_.cdngLog &&
+        next.lossyDngRatio == settings_.lossyDngRatio && next.proresProfile == settings_.proresProfile && next.cdngLog == settings_.cdngLog &&
         std::abs(next.fps - settings_.fps) < 0.0001)
         return false;
     std::cerr << "ApertarCore mode ladder: " << ladder::label(ladder::modeRung(next.resolution.width, next.resolution.height, next.rawBitDepth,
                                                                          next.clearHdr))
               << " at " << next.fps << " fps, the limits changed\n";
-    if (applySettingsLocked(next, modeChanged))
+    if (applySettingsLocked(next, modeChanged && modeRestartNeeded(next, settings_)))
         return true;
     std::cerr << "ApertarCore mode ladder: the new mode was not applied: " << lastError_ << "\n";
     return false;
@@ -12125,7 +12267,7 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
     out.ladderOverride = ladderOverride_ && modeLadder_.enabled;
     out.ladderTops.clear();
     out.ladderText.clear();
-    const bool covered = !out.photoModeEnabled && !isProcessedVideoFormat(out.recordingFormat);
+    const bool covered = !out.photoModeEnabled;   // every video format: ProRes and H.264 steps are steps too
     std::vector<ladder::Candidate> candidates;
     if (covered)
         candidates = candidatesLocked(modeLadder_, out);
@@ -12154,8 +12296,7 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
         out.ladderTops.push_back(c.cap);
         if (c.usable && c.cap > 0.0)
             top = std::max(top, c.ceiling);
-        if (!out.ladderRung && c.usable && c.mode.width == out.resolution.width && c.mode.height == out.resolution.height &&
-            c.mode.bits == out.rawBitDepth && c.mode.clearHdr == out.clearHdr) {
+        if (!out.ladderRung && c.usable && candidateIsRunning(c, out)) {
             out.ladderRung = static_cast<uint32_t>(k + 1);
             out.fpsTakeMax = c.ceiling;
             runningCap = c.cap;
@@ -12207,10 +12348,11 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
         const std::vector<ladder::Candidate> candidates = candidatesLocked(modeLadder_, out);
         if (recording_ && cap.fps < out.fps - 0.0005) {   // a lever or the storage changed in this take, or the fps runs above the table
             const int pick = ladder::chooseMode(candidates, out.fps, modeLadder_.manualOrder);
-            const ladder::Rung &next = pick >= 0 ? candidates[static_cast<size_t>(pick)].mode : rung;
-            if (next.width != rung.width || next.height != rung.height || next.bits != rung.bits || next.clearHdr != rung.clearHdr) {
-                out.limitWhy = "The limits changed: the camera switches to " + sustained::modeName(limitModeLocked(next)) +
-                               " after this take.";
+            if (pick >= 0 && !candidateIsRunning(candidates[static_cast<size_t>(pick)], out)) {
+                const ladder::Candidate &next = candidates[static_cast<size_t>(pick)];
+                out.limitWhy = "The limits changed: the camera switches to " + sustained::modeName(limitModeLocked(next.mode)) +
+                               (next.format != formatWordOf(out)
+                                    ? " in " + ladder::formatLabel(next.format) : std::string()) + " after this take.";
                 return;
             }
         }
@@ -12222,8 +12364,7 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
             if (!c.usable)
                 continue;
             top = std::max(top, c.cap);
-            if (!ranked && c.mode.width == rung.width && c.mode.height == rung.height && c.mode.bits == rung.bits &&
-                c.mode.clearHdr == rung.clearHdr)
+            if (!ranked && candidateIsRunning(c, out))
                 ranked = true;
             else if (!ranked && (!best || c.cap > best->cap))
                 best = &c;
@@ -12259,16 +12400,15 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
 }
 
 // The editor's extras for one mode: the sensor window the probe reports, the binning, and the FPS
-// ceiling in each compression (0 where the compression cannot run the mode).
+// ceiling in each format (0 where the format cannot run the mode: Lossy DNG in Clear HDR, ProRes and H.264 in
+// any mode but a 10-bit SDR one the format keeps).
 void CameraController::fillRungExtrasLocked(ladder::RungState &state, const ladder::Rung &rung) const
 {
-    static const char *const kinds[4] = { "none", "lossless_jpeg", "lossy_3to1", "lossy_5to1" };
-    for (int i = 0; i < 4; ++i) {
+    for (size_t i = 0; i < ladder::kFormatCount; ++i) {
         ladder::Ladder single;
         single.rungs.push_back(rung);
-        single.rungs.back().compression = kinds[i];
-        single.rungs.back().compressionSet.clear();   // this asks for each compression in turn, whatever the operator set
-        const bool lossy = i >= 2;
+        single.rungs.back().formatSet = ladder::kFormatWords[i];   // this asks for each format in turn, whatever the operator set
+        const bool lossy = i == 2 || i == 3;
         const ladder::RungState probe = (lossy && rung.clearHdr) ? ladder::RungState{} : ladderStatesLocked(single, settings_).front();
         state.ceilingBy[i] = probe.usable ? probe.modeCeiling : 0.0;
     }
@@ -12357,7 +12497,8 @@ std::vector<std::pair<ladder::Lever, std::function<void(sustained::Context &)>>>
         v.setOn = "{\"cmd\":\"set_mode_ladder\",\"tdn\":\"off_in_4k\"}";
         v.setOff = "{\"cmd\":\"set_mode_ladder\",\"tdn\":\"keep\"}";
         v.effect = "Preview temporal denoise on drops frames at every rate in an unbinned mode (4K and crops). With this on, "
-                   "Dynamic resolution turns it off for those modes and back on in 2K.";
+                   "Dynamic resolution turns it off for those modes and back on in 2K. "
+                   "Off: Dynamic resolution leaves denoise as set. With denoise on, 4K modes are skipped.";
         v.basis = "measured";
         const bool tdnOff = modeLadder_.tdnOff;
         const bool tdn = settings_.previewTdn, restore = settings_.dynresTdnRestore, recording = recording_;
@@ -12426,10 +12567,19 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         single.rungs.push_back(c.mode);
         ladder::RungState state = ladderStatesLocked(single, settings_).front();
         const sustained::Mode limitMode = limitModeLocked(c.mode);
-        const sustained::Context stepContext = stepContextLocked(context, c.mode, settings_);   // the step's own Log
-        const std::string stepCompression = ladder::effectiveCompression(c.mode);
-        const sustained::Cap cap = sustained::capFor(stepContext, limitMode, state.modeCeiling, stepCompression.c_str());
+        const RecordingFormat stepKind = recordingFormatOfWord(c.format);
+        const sustained::Context stepContext = stepContextLocked(context, c.mode, stepKind);   // the step's own Log
+        const bool useTable = tableCoversFormat(c.format);   // ProRes and H.264: no rows, the sensor's ceiling in that format
+        const char *tableWord = c.format == "mlv" ? nullptr : c.format.c_str();
+        sustained::Cap cap;
+        if (useTable) {
+            cap = sustained::capFor(stepContext, limitMode, state.modeCeiling, tableWord);
+        } else {
+            cap.fps = sustained::stepDown(state.modeCeiling);
+            cap.limit = state.modeCeiling;
+        }
         ladder::StepInfo step;
+        step.format = c.format;
         step.fps30 = cap.row.found ? cap.row.fps30 : 0.0;
         step.minutes = cap.row.found ? cap.row.minutes : 30;
         step.fpsShort = cap.row.found ? cap.row.fpsShort : 0.0;
@@ -12437,26 +12587,27 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         step.wall = cap.by;
         step.upToSuggested = c.usable ? cap.fps : 0.0;
         ladder::Rung table = c.mode;   // the table cell's compression, whatever the operator set
-        table.compressionSet.clear();
+        table.formatSet.clear();
         step.compressionSuggested = ladder::effectiveCompression(table);
-        step.logAvailable = cdngLogAvailable(settings_.recordingFormat);
+        step.logAvailable = cdngLogAvailable(stepKind);
         step.logEffective = stepContext.log && step.logAvailable;
-        const bool runningStep = c.usable && c.mode.width == settings_.resolution.width && c.mode.height == settings_.resolution.height &&
-            c.mode.bits == settings_.rawBitDepth && c.mode.clearHdr == settings_.clearHdr;
+        const bool runningStep = c.usable && candidateIsRunning(c, settings_);
         step.overMeasured = runningStep && cap.row.found && settings_.fps > step.upToSuggested + 0.0005;   // running above the table's step
-        if (c.usable) {   // what the step's suggested cap would be with only one lever flipped
+        if (c.usable && useTable) {   // what the step's suggested cap would be with only one lever flipped
             for (const auto &[lever, flip] : levers) {
                 sustained::Context flipped = context;
                 flip(flipped);
-                const double with = sustained::capFor(stepContextLocked(flipped, c.mode, settings_), limitMode, state.modeCeiling,
-                                                      stepCompression.c_str()).fps;
+                const double with = sustained::capFor(stepContextLocked(flipped, c.mode, stepKind), limitMode, state.modeCeiling,
+                                                      tableWord).fps;
                 if (std::abs(with - cap.fps) > 0.0005)
                     step.leverCaps.emplace_back(lever.name, with);
             }
         }
         step.neverUsed = !c.usable || c.cap <= 0.0 || c.cap <= reached + 0.0005;
-        step.why = c.usable ? sustained::whyText(stepContext, limitMode, cap, state.modeCeiling)
-                            : sustained::modeName(limitMode) + " cannot run in this format; it is skipped.";
+        step.why = !c.usable ? sustained::modeName(limitMode) + " cannot run in " + ladder::formatLabel(c.format) + "; it is skipped."
+            : useTable ? sustained::whyText(stepContext, limitMode, cap, state.modeCeiling)
+                    : "The limits table has no measurement for " + ladder::formatLabel(c.format) + ": the sensor's own limit of " +
+                          sustained::wholeFps(state.modeCeiling) + " fps in " + sustained::modeName(limitMode) + " applies.";
         sustained::Cap held = reachedCap;   // what the earlier step really serves: its UPTO may differ from the table
         held.fps = reached;
         if (c.usable && c.cap > 0.0 && step.neverUsed) {
@@ -12473,9 +12624,7 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         state.modeCeiling = c.cap;
         state.usable = c.usable && c.cap > 0.0;
         fillRungExtrasLocked(state, c.mode);
-        if (running < 0 && state.usable && c.mode.width == settings_.resolution.width &&
-            c.mode.height == settings_.resolution.height && c.mode.bits == settings_.rawBitDepth &&
-            c.mode.clearHdr == settings_.clearHdr)
+        if (running < 0 && state.usable && candidateIsRunning(c, settings_))
             running = static_cast<int>(states.size());
         shown.rungs.push_back(c.mode);
         states.push_back(state);
@@ -12490,10 +12639,10 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         entry.mode = rung;
         entry.state = poolState;
         if (poolState.usable && context.board == sustained::Board::Pi5) {   // the table's estimate on this storage
-            const std::string compression = ladder::effectiveCompression(rung);
-            const sustained::Cap cap = sustained::capFor(stepContextLocked(context, rung, settings_), limitModeLocked(rung),
-                                                         poolState.modeCeiling, compression.c_str());
-            if (cap.row.found) {
+            const std::string word = stepFormatWord(settings_, rung);
+            const sustained::Cap cap = sustained::capFor(stepContextLocked(context, rung, recordingFormatOfWord(word)), limitModeLocked(rung),
+                                                         poolState.modeCeiling, word == "mlv" ? nullptr : word.c_str());
+            if (tableCoversFormat(word) && cap.row.found) {
                 entry.storageFps = cap.fps;
                 entry.storageMinutes = cap.row.minutes;
                 entry.storageBasis = sustained::labelName(cap.row.label);
@@ -12505,7 +12654,8 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
     std::vector<ladder::Lever> leverList;
     for (const auto &entry : levers)
         leverList.push_back(entry.first);
-    return ladder::toJson(shown, states, running, info, pool, errors, allWarnings, leverList, sustained::kTargetMinutes);
+    return ladder::toJson(shown, states, running, info, pool, errors, allWarnings, leverList, sustained::kTargetMinutes,
+                          recordFormatName(settings_), recordFormatLabel(settings_));
 }
 
 std::string CameraController::modeLadderJson() const
@@ -12597,7 +12747,7 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
         for (size_t i = 0; i < modeLadder_.rungs.size(); ++i) {
             const ladder::Rung &saved = modeLadder_.rungs[i];
             const bool sent = std::any_of(draft.rungs.begin(), draft.rungs.end(),
-                                          [&saved](const ladder::Rung &r) { return ladder::sameMode(r, saved); });
+                                          [&saved](const ladder::Rung &r) { return ladder::sameStep(r, saved); });
             const bool shown = aspect > 0.0 && saved.height > 0 && i < savedStates.size() && savedStates[i].valid &&
                 std::abs(double(saved.width) / saved.height / aspect - 1.0) <= 0.02;
             if (!sent && !shown) {
@@ -12676,10 +12826,14 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
     CaptureSettings next = settings_;
     store(next);
     const bool modeChanged = ladderRewriteLocked(next);
+    // With the ladder idle (switched off, or no step can run) the camera records in the Record format, not in a step's.
+    if (!modeChanged && next.recordChoice && !ladderActiveForLocked(next))
+        next = inRecordFormat(next);
     const bool formatChanged = next.recordingFormat != settings_.recordingFormat ||
-        next.cdngCompression != settings_.cdngCompression || next.lossyDngRatio != settings_.lossyDngRatio;
+        next.cdngCompression != settings_.cdngCompression || next.lossyDngRatio != settings_.lossyDngRatio ||
+        next.proresProfile != settings_.proresProfile;
     if (modeChanged || formatChanged) {
-        if (!applySettingsLocked(next, modeChanged)) {
+        if (!applySettingsLocked(next, modeRestartNeeded(next, settings_))) {
             modeLadder_ = previous;
             ladderOverride_ = previousOverride;
             *error = lastError_;
@@ -12712,9 +12866,11 @@ bool CameraController::applyLadderToPreset(CaptureSettings &settings, bool names
     };
     if (wanted.resolution.width == settings.resolution.width && wanted.resolution.height == settings.resolution.height &&
         wanted.rawBitDepth == settings.rawBitDepth && wanted.clearHdr == settings.clearHdr) {
-        settings.recordingFormat = wanted.recordingFormat;   // the ladder sets the compression
+        settings.recordingFormat = wanted.recordingFormat;   // the ladder sets the step's format
         settings.cdngCompression = wanted.cdngCompression;
         settings.lossyDngRatio = wanted.lossyDngRatio;
+        settings.proresProfile = wanted.proresProfile;
+        settings.recordChoice = wanted.recordChoice;
         return true;
     }
     *error = "This preset records " + text(settings) + " at " + std::to_string(static_cast<int>(settings.fps)) +
@@ -12903,7 +13059,10 @@ bool CameraController::setWhiteBalanceAuto()
 bool CameraController::setRecordingFormat(RecordingFormat format)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto requested = settings_;
+    // The Record format is the operator's; a Dynamic resolution step may be running another one (recordChoice). This
+    // sets the Record format, from the settings in it.
+    const CaptureSettings home = inRecordFormat(settings_);
+    auto requested = home;
     requested.recordingFormat = format;
     if (const char *error = unsupportedRecordingSettings(requested)) {
         setErrorLocked(error);
@@ -12915,20 +13074,20 @@ bool CameraController::setRecordingFormat(RecordingFormat format)
     }
 
     // T34: cDNG and lossy DNG differ only in compression, which the ladder owns while it is active.
-    if (format != settings_.recordingFormat && settingsProfileFormat(format) == settingsProfileFormat(settings_.recordingFormat) &&
+    if (format != home.recordingFormat && settingsProfileFormat(format) == settingsProfileFormat(home.recordingFormat) &&
         !settings_.photoModeEnabled && ladderActiveForLocked(settings_)) {
         setErrorLocked(kLadderOwnsCompression);
         return false;
     }
     const bool fixedTenBitFormat = !settings_.photoModeEnabled && isFixedTenBitRecordingFormat(format);
-    if (settings_.recordingFormat == format && (!fixedTenBitFormat || settings_.rawBitDepth == 10)) {
+    if (home.recordingFormat == format && (!fixedTenBitFormat || settings_.rawBitDepth == 10)) {
         lastError_.clear();
         emitSettingsEventLocked();
         return true;
     }
 
-    CaptureSettings next = settings_;
-    const auto oldProfile = settingsProfileFormat(settings_.recordingFormat);
+    CaptureSettings next = home;
+    const auto oldProfile = settingsProfileFormat(home.recordingFormat);
     const auto newProfile = settingsProfileFormat(format);
     if (!settings_.photoModeEnabled && oldProfile != newProfile) {
         const auto saved = formatSettings_.find(newProfile);
@@ -12990,9 +13149,9 @@ bool CameraController::setRecordingFormat(RecordingFormat format)
     if (fixedTenBitFormat)
         next.rawBitDepth = 10;
     ladderOverride_ = false;        // a new record format ends a Clear HDR override
-    ladderRewriteLocked(next);      // T34: the new format may serve another rung (none for H.264/ProRes)
+    ladderRewriteLocked(next);      // T34: the new format may serve another rung (a step may also name its own format)
     const bool currentUsesProcessedStream = !settings_.photoModeEnabled && isProcessedVideoFormat(settings_.recordingFormat);
-    const bool nextUsesProcessedStream = !next.photoModeEnabled && isProcessedVideoFormat(format);
+    const bool nextUsesProcessedStream = !next.photoModeEnabled && isProcessedVideoFormat(next.recordingFormat);
     const bool requiresReconfigure = currentUsesProcessedStream || nextUsesProcessedStream ||
         next.resolution.width != settings_.resolution.width || next.resolution.height != settings_.resolution.height ||
         next.rawBitDepth != settings_.rawBitDepth;
@@ -13006,7 +13165,7 @@ bool CameraController::setCdngCompression(CdngCompression compression)
         setErrorLocked("Compression changes are blocked while recording.");
         return false;
     }
-    if (ladderActiveForLocked(settings_)) {
+    if (recordIsRawDng(settings_) && ladderActiveForLocked(settings_)) {
         setErrorLocked(kLadderOwnsCompression);
         return false;
     }
@@ -13056,7 +13215,7 @@ bool CameraController::setLossyDngRatio(LossyDngRatio ratio)
         setErrorLocked("Lossy cDNG ratio changes are blocked while recording.");
         return false;
     }
-    if (ladderActiveForLocked(settings_)) {
+    if (recordIsRawDng(settings_) && ladderActiveForLocked(settings_)) {
         setErrorLocked(kLadderOwnsCompression);
         return false;
     }
@@ -13075,6 +13234,8 @@ bool CameraController::setProresProfile(ProresProfile profile)
     if (recording_) { setErrorLocked("ProRes profile changes are blocked while recording."); return false; }
     CaptureSettings next = settings_;
     next.proresProfile = profile;
+    if (next.recordChoice)   // the Record format's profile is the operator's: a step's profile is not
+        next.recordChoice->proresProfile = profile;
     return applySettingsLocked(next, false);
 }
 
@@ -13190,8 +13351,9 @@ bool CameraController::setRawBitDepth(uint32_t bitDepth)
     const SensorFamily sensorFamily = (!simulateCamera_ && session_)
         ? session_->sensorFamily()
         : SensorFamily::Unknown;
-    if (!settings_.photoModeEnabled && isFixedTenBitRecordingFormat(settings_.recordingFormat)) {
-        CaptureSettings next = settings_;
+    const CaptureSettings home = inRecordFormat(settings_);   // a manual pick records in the Record format, not a step's
+    if (!settings_.photoModeEnabled && isFixedTenBitRecordingFormat(home.recordingFormat)) {
+        CaptureSettings next = home;
         next.rawBitDepth = 10;
         lastError_.clear();
         if (settings_.rawBitDepth == next.rawBitDepth) {
@@ -13201,7 +13363,7 @@ bool CameraController::setRawBitDepth(uint32_t bitDepth)
         return applySettingsLocked(next, true);   // 10-bit by rule: no choice to pin
     }
 
-    CaptureSettings requested = settings_;
+    CaptureSettings requested = home;
     requested.rawBitDepth = normalizeRawBitDepth(bitDepth);
     requested = sanitizeSettingsForSensor(requested, sensorFamily, (!simulateCamera_ && session_ && session_->monochromeSensor()));
     if (settings_.rawBitDepth == requested.rawBitDepth) {
@@ -13210,7 +13372,7 @@ bool CameraController::setRawBitDepth(uint32_t bitDepth)
         return true;
     }
 
-    CaptureSettings next = settings_;
+    CaptureSettings next = home;
     next.rawBitDepth = requested.rawBitDepth;
     const bool overrideBefore = ladderOverride_;
     ladderOverride_ = ladderWasActive || overrideBefore;   // pinned until the next fps change
@@ -13235,7 +13397,7 @@ bool CameraController::setClearHdr(bool enabled)
     const SensorFamily sensorFamily = (!simulateCamera_ && session_)
         ? session_->sensorFamily()
         : SensorFamily::Unknown;
-    CaptureSettings next = settings_;
+    CaptureSettings next = inRecordFormat(settings_);   // a manual pick records in the Record format, not a step's
     next.clearHdr = enabled;
     // Clear HDR is entered at 4K, as the UIs label it; set_resolution picks another Clear HDR row after.
     if (enabled && !settings_.clearHdr && sensorFamily == SensorFamily::Imx585)
@@ -14521,10 +14683,13 @@ bool CameraController::applySettingsLocked(CaptureSettings nextSettings, bool re
 
 void CameraController::persistSettingsLocked()
 {
-    if (settings_.photoModeEnabled)
-        stillSettings_ = settings_;
+    // What is saved is the Record format (the operator's), not the format a Dynamic resolution step runs: the other
+    // format's profile is not overwritten, and a restart finds the camera in the Record format.
+    const CaptureSettings saved = inRecordFormat(settings_);
+    if (saved.photoModeEnabled)
+        stillSettings_ = saved;
     else
-        formatSettings_[settingsProfileFormat(settings_.recordingFormat)] = settings_;
+        formatSettings_[settingsProfileFormat(saved.recordingFormat)] = saved;
     {
         // The primary fell back to another port's camera (recordOpenedCamera): cam0's saved settings stay as they are.
         auto &camera = cameraSelection();
@@ -14532,7 +14697,7 @@ void CameraController::persistSettingsLocked()
         if (camera.noPersist)
             return;
     }
-    captureSettingsPersister().schedule(settings_, formatSettings_, stillSettings_);
+    captureSettingsPersister().schedule(saved, formatSettings_, stillSettings_);
 }
 
 void CameraController::restoreModeGeometryLocked(CaptureSettings &next) const
@@ -14542,7 +14707,7 @@ void CameraController::restoreModeGeometryLocked(CaptureSettings &next) const
         if (stillSettings_) saved = &*stillSettings_;
         else if (!isProcessedVideoFormat(settings_.recordingFormat)) saved = &settings_;
     } else {
-        const auto profile = formatSettings_.find(settingsProfileFormat(next.recordingFormat));
+        const auto profile = formatSettings_.find(settingsProfileFormat(recordChoiceOf(next).format));   // the Record format's profile
         if (profile != formatSettings_.end()) saved = &profile->second;
     }
     const CaptureSettings fallback;
