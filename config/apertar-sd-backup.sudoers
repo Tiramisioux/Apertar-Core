@@ -1,0 +1,4 @@
+# /etc/sudoers.d/apertar-sd-backup  (install with: sudo install -m 0440 config/apertar-sd-backup.sudoers /etc/sudoers.d/apertar-sd-backup)
+# Lets the user apertar-core runs as back up the SD card to the recording drive without a password.
+# The rule pins the path only; the script itself validates its argument.
+pi ALL=(root) NOPASSWD: /usr/local/libexec/apertar-sd-backup

@@ -2511,6 +2511,42 @@ std::string_view webControlPageHtml()
       height: 4px;
     }
 
+    /* SD card backup: the shrink phase has no byte count, so the bar slides. */
+    .sd-backup-body {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .sd-backup-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .sd-backup-body .progress-track {
+      margin-top: 0;
+      height: 8px;
+    }
+
+    .progress-fill.indeterminate {
+      width: 30%;
+      transition: none;
+      animation: sd-backup-slide 1.4s ease-in-out infinite;
+    }
+
+    @keyframes sd-backup-slide {
+      0% { margin-left: 0; }
+      50% { margin-left: 70%; }
+      100% { margin-left: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .progress-fill.indeterminate { animation: none; margin-left: 35%; }
+    }
+
     .capture-list {
       display: flex;
       flex-direction: column;
@@ -6251,7 +6287,7 @@ std::string_view webControlPageHtml()
                 <!-- Hidden until a cam1 is configured (design 5.1); T63 has no way to know, so it stays hidden. -->
                 <div class="field-stack">
                   <span class="input-label">Outputs</span>
-                  <span class="subtle-note" id="settingsHdmiOutputsNote">The preview goes out on both HDMI ports. With Dual sensor on, each port's view is set in System &gt; Dual Sensor.</span>
+                  <span class="subtle-note" id="settingsHdmiOutputsNote">The preview goes out on both HDMI ports. With Dual sensor on, each port's view is set in Hardware &gt; Dual Sensor.</span>
                 </div>
                 <div class="field-stack" id="hdmiCam1Row" hidden>
                   <span class="input-label">CAM1</span>
@@ -6999,6 +7035,25 @@ std::string_view webControlPageHtml()
                 <div class="pill-grid" id="dualSensorRecordOptions"></div>
                 <span class="subtle-note">Follow preview records the cameras the HDMI views show.</span>
               </section>
+            </div>
+
+            <!-- SD Card Backup: dd of the system card, PiShrink and xz onto the recording drive, by the root helper
+                 apertar-sd-backup (README, Back up the SD card). State comes from get_state "sd_backup". -->
+            <div class="settings-card" id="settingsSdBackupCard" data-search="sd card backup image pishrink xz dd clone copy system card">
+              <div class="settings-card-head wrap-head">
+                <div>
+                  <h3 class="settings-card-title">SD Card Backup</h3>
+                  <p class="settings-card-copy">Saves a compressed image of the SD card (the system) on the recording drive, the way CineMate makes its card images: dd, PiShrink and xz.</p>
+                </div>
+              </div>
+              <div class="sd-backup-body">
+                <div class="sd-backup-actions">
+                  <button class="secondary-button" id="sdBackupStartButton" type="button">Back up SD card</button>
+                  <button class="secondary-button" id="sdBackupCancelButton" type="button" hidden>Cancel</button>
+                </div>
+                <div class="progress-track" id="sdBackupTrack" hidden><div class="progress-fill" id="sdBackupBar"></div></div>
+                <span class="subtle-note" id="sdBackupStatus"></span>
+              </div>
             </div>
           </section>
 
@@ -18480,6 +18535,7 @@ std::string_view webControlPageHtml()
 
       renderSpeedRamp(snapshot);
       renderDualSensorCard(snapshot);
+      renderSdBackupCard(snapshot);
       renderValueListsEditor(snapshot);
       renderModeLadder(snapshot);
       pbSnapshotChanged(snapshot);
@@ -23230,6 +23286,77 @@ std::string_view webControlPageHtml()
       }
     }
 
+    // SD Card Backup card: renders get_state's "sd_backup" (state idle|copy|shrink|compress|done|failed|cancelled).
+    function sdBackupGB(bytes) {
+      return (Number(bytes || 0) / 1073741824).toFixed(1);
+    }
+
+    function sdBackupDuration(ms) {
+      const total = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      const two = (n) => String(n).padStart(2, "0");
+      return h > 0 ? h + ":" + two(m) + ":" + two(s) : m + ":" + two(s);
+    }
+
+    function renderSdBackupCard(snapshot) {
+      const card = document.getElementById("settingsSdBackupCard");
+      if (!card || !snapshot)
+        return;
+      const backup = snapshot.sd_backup || { state: "idle" };
+      const stateName = String(backup.state || "idle");
+      const running = stateName === "copy" || stateName === "shrink" || stateName === "compress";
+      const track = document.getElementById("sdBackupTrack");
+      const bar = document.getElementById("sdBackupBar");
+      const startButton = document.getElementById("sdBackupStartButton");
+      const cancelButton = document.getElementById("sdBackupCancelButton");
+      track.hidden = !running;
+      cancelButton.hidden = !running;
+      startButton.disabled = running;
+      const indeterminate = stateName === "shrink" || (running && !(Number(backup.bytes_total) > 0));
+      bar.classList.toggle("indeterminate", indeterminate);
+      let percent = 0;
+      if (running && !indeterminate)
+        percent = Math.max(0, Math.min(100, 100 * Number(backup.bytes_done || 0) / Number(backup.bytes_total)));
+      bar.style.width = indeterminate ? "" : percent.toFixed(1) + "%";
+      const elapsed = " \u00b7 " + sdBackupDuration(backup.elapsed_ms);
+      let text = "";
+      if (stateName === "copy")
+        text = "Copying the SD card \u00b7 " + sdBackupGB(backup.bytes_done) + " of " + sdBackupGB(backup.bytes_total) + " GB" + elapsed;
+      else if (stateName === "shrink")
+        text = "Shrinking the image" + elapsed;
+      else if (stateName === "compress")
+        text = "Compressing \u00b7 " + sdBackupGB(backup.bytes_done) + " of " + sdBackupGB(backup.bytes_total) + " GB" + elapsed;
+      else if (stateName === "done") {
+        const name = String(backup.path || "").split("/").pop();
+        text = "Saved " + name + " (" + sdBackupGB(backup.size) + " GB) on the recording drive. Time " + sdBackupDuration(backup.elapsed_ms) + ".";
+      } else if (stateName === "failed")
+        text = String(backup.error || "The SD backup stopped.");
+      else if (stateName === "cancelled")
+        text = "Backup cancelled; partial files removed.";
+      setText("sdBackupStatus", text);
+    }
+
+    function initSdBackupCard() {
+      document.getElementById("sdBackupStartButton").addEventListener("click", async () => {
+        if (!window.confirm("Back up the SD card to the recording drive? It takes about 20\u201340 minutes; recording waits until it finishes."))
+          return;
+        try {
+          await sendCommand({ cmd: "start_sd_backup" });
+        } catch (error) {
+          showToast(error.message, true);
+        }
+      });
+      document.getElementById("sdBackupCancelButton").addEventListener("click", async () => {
+        try {
+          await sendCommand({ cmd: "cancel_sd_backup" });
+        } catch (error) {
+          showToast(error.message, true);
+        }
+      });
+    }
+
     function renderDualSensorCard(snapshot) {
       const card = document.getElementById("settingsDualSensorCard");
       const ties = document.getElementById("dualSensorTies");
@@ -24560,6 +24687,7 @@ std::string_view webControlPageHtml()
       document.getElementById("settingsHdmi1SourceSelect").addEventListener("change", () => {
         void applySelectCommand("settingsHdmi1SourceSelect", "set_hdmi1_source");
       });
+      initSdBackupCard();
       document.getElementById("hdmiSwapButton").addEventListener("click", async () => {
         try {
           await sendCommand({ cmd: "set_preview_source", swap: "true" });

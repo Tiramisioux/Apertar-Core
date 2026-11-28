@@ -58,6 +58,8 @@
 
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <linux/i2c-dev.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
@@ -10281,6 +10283,7 @@ std::string ApertarCoreApp::buildWebStateJson() const
         << ",\"media_temp_percent\":" << jsonNumberOrNull(mediaTempPercent, 1)
         << ",\"media_temp_label\":\"" << mediaTempLabel << "\""
         << mediaTrimStateJson()
+        << ",\"sd_backup\":" << sdBackupStateJson()
         << ",\"media_trim_enabled\":" << (mediaTrimSetting_.load() ? "true" : "false")
         << ",\"media_trim_env_off\":" << (mediaTrimEnvOff() ? "true" : "false")
         << clipMergeStateJson()
@@ -12025,6 +12028,7 @@ void ApertarCoreApp::stopMediaWatcher()
 {
     stopStoragePreroll();
     stopClipMerge();
+    stopSdBackup();
     stopMediaTrim();
     mediaWatcherRunning_.store(false, std::memory_order_release);
     {
@@ -12493,7 +12497,8 @@ void ApertarCoreApp::trimMediaAfterDelete(uint64_t freeBefore)
 bool ApertarCoreApp::mediaTrimMayRun() const
 {
     if (camera_.isRecording() || soundRecordingActive() || camera_.timelapseActive() || camera_.mediaWritesPending() ||
-        mediaDeleteActive_.load() || storagepreroll::prerollActive() || camera_.state() == CameraState::Standby)
+        mediaDeleteActive_.load() || storagepreroll::prerollActive() || camera_.state() == CameraState::Standby ||
+        sdBackupRunning_.load())
         return false;
     if (cam1HoldsMedium())   // cam1 unknown, recording or writing: both Cores write one card
         return false;
@@ -12641,6 +12646,288 @@ void ApertarCoreApp::stopMediaTrim()
         mediaTrimThread_.join();
 }
 
+// ---- SD card backup ---------------------------------------------------------------------------------------------
+// The root helper /usr/local/libexec/apertar-sd-backup (sudo -n, like apertar-media-trim) copies the SD card to an
+// image on the recording drive, shrinks it with PiShrink and compresses it with xz. It reports on stdout:
+//   phase copy <total> | progress <n> | phase shrink | phase compress <total> | progress <n> | done <path> <size>
+// One worker thread runs it; cancel_sd_backup sends SIGTERM to the sudo process, which relays it to the helper.
+// While it runs (sdBackupRunning_), takes, still captures, media actions, trim and clip merge wait.
+
+namespace {
+std::string formatGiB(uint64_t bytes)
+{
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.1f GB", static_cast<double>(bytes) / 1073741824.0);
+    return text;
+}
+
+int64_t sdBackupUnixMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// The text a person reads when the helper ended with `code`; `tail` holds its last stderr lines.
+std::string sdBackupErrorText(int code, const std::string &tail)
+{
+    if (code == 5 && tail.find("PiShrink") != std::string::npos)
+        return "PiShrink is needed: install it as in README \xE2\x80\xBA System tools.";
+    if (code == 5)
+        return "A tool for the SD backup is missing (" + tail + "). Install it as in README \xE2\x80\xBA System tools.";
+    if (code == 6) {
+        unsigned long long need = 0, freeBytes = 0;
+        const size_t at = tail.find("needs ");
+        if (at != std::string::npos &&
+            std::sscanf(tail.c_str() + at, "needs %llu bytes free (%*[^;]; %llu bytes", &need, &freeBytes) == 2)
+            return "The recording drive needs " + formatGiB(need) + " free; " + formatGiB(freeBytes) + " is free.";
+        return "The recording drive needs more free space for the SD backup.";
+    }
+    if (tail.find("password is required") != std::string::npos || tail.find("not allowed") != std::string::npos ||
+        tail.find("may not run sudo") != std::string::npos || tail.find("command not found") != std::string::npos ||
+        tail.find("sudoers") != std::string::npos)
+        return "Install the SD backup helper as in README \xE2\x80\xBA Back up the SD card.";
+    std::string text = "The SD backup stopped (exit " + std::to_string(code) + ")";
+    if (!tail.empty())
+        text += ": " + tail;
+    return text;
+}
+} // namespace
+
+bool ApertarCoreApp::startSdBackup(std::string *error)
+{
+    static const char *const helper = "/usr/local/libexec/apertar-sd-backup";
+    auto fail = [&](const std::string &message) {
+        if (error)
+            *error = message;
+        return false;
+    };
+    if (sdBackupRunning_.load())
+        return fail("An SD backup is running.");
+    if (camera_.isRecording() || soundRecordingActive() || cam1RecordingActive() || camera_.timelapseActive() ||
+        camera_.mediaWritesPending())
+        return fail("Stop recording and still captures before starting the SD backup.");
+    if (mediaDeleteActive_.load() || storagepreroll::prerollActive() || storagePrerollFormatRunning_.load())
+        return fail("Media work is running. Start the SD backup when it has finished.");
+    {
+        std::lock_guard<std::mutex> lock(mediaSpeedMutex_);
+        if (mediaSpeedTestRunning_)
+            return fail("Start the SD backup when the media speed test has finished.");
+    }
+    if (!isMountedPath(options_.mediaRoot))
+        return fail("Mount the recording drive at " + options_.mediaRoot + " to start the SD backup.");
+    std::error_code ec;
+    if (!std::filesystem::exists(helper, ec))
+        return fail("Install the SD backup helper as in README \xE2\x80\xBA Back up the SD card.");
+
+    if (sdBackupThread_.joinable())
+        sdBackupThread_.join();   // the previous run has ended (sdBackupRunning_ is false)
+    {
+        std::lock_guard<std::mutex> lock(sdBackupMutex_);
+        sdBackupState_ = "copy";
+        sdBackupDone_ = 0;
+        sdBackupTotal_ = 0;
+        sdBackupSize_ = 0;
+        sdBackupPath_.clear();
+        sdBackupError_.clear();
+        sdBackupStartedMs_ = sdBackupUnixMs();
+        sdBackupStartedSteadyMs_ = trimNowMs();
+        sdBackupEndedSteadyMs_ = 0;
+    }
+    sdBackupCancel_.store(false);
+    sdBackupRunning_.store(true);
+    // A trim or clip merge in flight ends first; both stay off while sdBackupRunning_ is set.
+    waitForMediaTrim("sd_backup", 5000);
+    waitForClipMerge("sd_backup", 5000);
+    sdBackupThread_ = std::thread(&ApertarCoreApp::runSdBackup, this);
+    return true;
+}
+
+void ApertarCoreApp::cancelSdBackup()
+{
+    if (!sdBackupRunning_.load())
+        return;
+    sdBackupCancel_.store(true);
+    if (const pid_t pid = sdBackupPid_.load(); pid > 0)
+        ::kill(pid, SIGTERM);
+}
+
+void ApertarCoreApp::runSdBackup()
+{
+    static const char *const helper = "/usr/local/libexec/apertar-sd-backup";
+    const std::string mountPoint = options_.mediaRoot;
+    std::cerr << "ApertarCore SD backup: start " << mountPoint << "\n";
+
+    int outPipe[2] = {-1, -1};
+    int errPipe[2] = {-1, -1};
+    pid_t pid = -1;
+    if (::pipe(outPipe) == 0 && ::pipe(errPipe) == 0)
+        pid = ::fork();
+    if (pid < 0) {
+        for (int fd : {outPipe[0], outPipe[1], errPipe[0], errPipe[1]})
+            if (fd >= 0)
+                ::close(fd);
+        std::lock_guard<std::mutex> lock(sdBackupMutex_);
+        sdBackupState_ = "failed";
+        sdBackupError_ = "The SD backup could not start.";
+        sdBackupEndedSteadyMs_ = trimNowMs();
+        sdBackupRunning_.store(false);
+        return;
+    }
+    if (pid == 0) {
+        ::dup2(outPipe[1], STDOUT_FILENO);
+        ::dup2(errPipe[1], STDERR_FILENO);
+        ::close(outPipe[0]);
+        ::close(outPipe[1]);
+        ::close(errPipe[0]);
+        ::close(errPipe[1]);
+        ::execl("/usr/bin/sudo", "sudo", "-n", helper, mountPoint.c_str(), static_cast<char *>(nullptr));
+        ::_exit(127);
+    }
+    ::close(outPipe[1]);
+    ::close(errPipe[1]);
+    sdBackupPid_.store(pid);
+    if (sdBackupCancel_.load())   // cancel came before the pid was published
+        ::kill(pid, SIGTERM);
+
+    std::string outBuffer, errBuffer;
+    std::deque<std::string> errLines;
+    std::string donePath;
+    uint64_t doneSize = 0;
+    bool sawDone = false;
+
+    auto handleOutLine = [&](const std::string &line) {
+        std::lock_guard<std::mutex> lock(sdBackupMutex_);
+        unsigned long long a = 0, b = 0;
+        char pathText[1024];
+        if (std::sscanf(line.c_str(), "phase copy %llu", &a) == 1) {
+            sdBackupState_ = "copy";
+            sdBackupTotal_ = a;
+            sdBackupDone_ = 0;
+        } else if (line == "phase shrink") {
+            sdBackupState_ = "shrink";
+            sdBackupDone_ = 0;
+            sdBackupTotal_ = 0;
+        } else if (std::sscanf(line.c_str(), "phase compress %llu", &a) == 1) {
+            sdBackupState_ = "compress";
+            sdBackupTotal_ = a;
+            sdBackupDone_ = 0;
+        } else if (std::sscanf(line.c_str(), "progress %llu", &a) == 1) {
+            sdBackupDone_ = a;
+        } else if (std::sscanf(line.c_str(), "done %1023s %llu", pathText, &b) == 2) {
+            sawDone = true;
+            donePath = pathText;
+            doneSize = b;
+        }
+    };
+    auto handleErrLine = [&](const std::string &line) {
+        if (line.empty())
+            return;
+        errLines.push_back(line);
+        while (errLines.size() > 4)
+            errLines.pop_front();
+        std::cerr << "ApertarCore SD backup: " << line << "\n";
+    };
+    // True while the pipe stays open.
+    auto drain = [&](int fd, std::string &buffer, const auto &onLine) {
+        char chunk[1024];
+        const ssize_t n = ::read(fd, chunk, sizeof(chunk));
+        if (n > 0) {
+            buffer.append(chunk, static_cast<size_t>(n));
+            size_t eol;
+            while ((eol = buffer.find('\n')) != std::string::npos) {
+                onLine(buffer.substr(0, eol));
+                buffer.erase(0, eol + 1);
+            }
+            return true;
+        }
+        return n < 0 && (errno == EINTR || errno == EAGAIN);
+    };
+
+    bool outOpen = true, errOpen = true;
+    while (outOpen || errOpen) {
+        struct pollfd fds[2];
+        nfds_t count = 0;
+        int outIndex = -1, errIndex = -1;
+        if (outOpen) {
+            fds[count] = {outPipe[0], POLLIN, 0};
+            outIndex = static_cast<int>(count++);
+        }
+        if (errOpen) {
+            fds[count] = {errPipe[0], POLLIN, 0};
+            errIndex = static_cast<int>(count++);
+        }
+        if (::poll(fds, count, 1000) < 0 && errno != EINTR)
+            break;
+        if (outIndex >= 0 && (fds[outIndex].revents & (POLLIN | POLLHUP | POLLERR)) &&
+            !drain(outPipe[0], outBuffer, handleOutLine))
+            outOpen = false;
+        if (errIndex >= 0 && (fds[errIndex].revents & (POLLIN | POLLHUP | POLLERR)) &&
+            !drain(errPipe[0], errBuffer, handleErrLine))
+            errOpen = false;
+    }
+    ::close(outPipe[0]);
+    ::close(errPipe[0]);
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    sdBackupPid_.store(0);
+    const int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    const bool cancelled = sdBackupCancel_.load() || code == 7;
+
+    std::string tail;
+    for (const std::string &line : errLines) {
+        static const std::string prefix = "apertar-sd-backup: ";
+        const std::string text = line.compare(0, prefix.size(), prefix) == 0 ? line.substr(prefix.size()) : line;
+        tail += (tail.empty() ? "" : " ") + text;
+    }
+
+    std::string finalState;
+    {
+        std::lock_guard<std::mutex> lock(sdBackupMutex_);
+        if (code == 0 && sawDone) {
+            sdBackupState_ = "done";
+            sdBackupPath_ = donePath;
+            sdBackupSize_ = doneSize;
+            sdBackupDone_ = sdBackupTotal_;
+        } else if (cancelled) {
+            sdBackupState_ = "cancelled";
+        } else {
+            sdBackupState_ = "failed";
+            sdBackupError_ = sdBackupErrorText(code, tail);
+        }
+        sdBackupEndedSteadyMs_ = trimNowMs();
+        finalState = sdBackupState_;
+    }
+    std::cerr << "ApertarCore SD backup: end code=" << code << " state=" << finalState << "\n";
+    sdBackupRunning_.store(false);
+}
+
+// The "sd_backup" object of get_state.
+std::string ApertarCoreApp::sdBackupStateJson() const
+{
+    std::lock_guard<std::mutex> lock(sdBackupMutex_);
+    int64_t elapsedMs = 0;
+    if (sdBackupStartedSteadyMs_ > 0)
+        elapsedMs = (sdBackupEndedSteadyMs_ > 0 ? sdBackupEndedSteadyMs_ : trimNowMs()) - sdBackupStartedSteadyMs_;
+    std::ostringstream out;
+    out << "{\"state\":\"" << sdBackupState_ << "\""
+        << ",\"bytes_done\":" << sdBackupDone_
+        << ",\"bytes_total\":" << sdBackupTotal_
+        << ",\"started_ms\":" << sdBackupStartedMs_
+        << ",\"elapsed_ms\":" << elapsedMs
+        << ",\"path\":\"" << escapeJson(sdBackupPath_) << "\""
+        << ",\"size\":" << sdBackupSize_
+        << ",\"error\":\"" << escapeJson(sdBackupError_) << "\"}";
+    return out.str();
+}
+
+void ApertarCoreApp::stopSdBackup()
+{
+    sdBackupCancel_.store(true);
+    if (const pid_t pid = sdBackupPid_.load(); pid > 0)
+        ::kill(pid, SIGTERM);
+    if (sdBackupThread_.joinable())
+        sdBackupThread_.join();
+}
+
 // ---- Merge worker for split clips ---------------------------------------------------------------------------------
 // A take recorded with [storage] frames_per_folder=N keeps its frames in <clip>/part_NNN/ and a .parts marker in the
 // clip root. Resolve and Premiere import one folder as one clip, so this worker moves the frames back into the root
@@ -12773,6 +13060,7 @@ bool ApertarCoreApp::clipMergeMayRun(std::string *why) const
     if (camera_.mediaWritesPending()) return no("writes pending");
     if (cam1HoldsMedium()) return no("CAM1");
     if (mediaDeleteActive_.load()) return no("media delete");
+    if (sdBackupRunning_.load()) return no("SD backup");
     if (camera_.state() == CameraState::Standby) return no("standby");
     if (clipMergeNowMs() < clipMergeBlockUntilMs_.load()) return no("recording");   // a take or media action is starting
     if (!mediaSnapshot().mounted()) return no("media not mounted");
@@ -13995,6 +14283,16 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
             playbackYield().yieldFor(reason, playbackNowMs());
     }
     if (camera_.checkRecordingFailure()) endFailedTake();
+    if (sdBackupRunning_.load()) {
+        const std::string &name = command.name;
+        if (name == "record_start")
+            return errorReply(command.id, "Recording starts after the SD backup finishes, or cancel the backup.");
+        if (name == "capture_photo" || (name == "timelapse_start" && !camera_.timelapseActive()))
+            return errorReply(command.id, "Photos are taken after the SD backup finishes, or cancel the backup.");
+        if (name == "format_media" || name == "eject_media" || name == "mount_media" ||
+            name == "run_media_speed_test" || name == "enter_standby")
+            return errorReply(command.id, "This is available after the SD backup finishes, or cancel the backup.");
+    }
     if (mediaDeleteActive_.load() && (command.name == "capture_photo" || command.name == "record_start" ||
                                       (command.name == "timelapse_start" && !camera_.timelapseActive())))
         return errorReply(command.id, "Deleting media. One moment.");
@@ -14408,7 +14706,7 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
     }
 
     if (command.name == "help")
-        return okReply(command.id, "\"commands\":[\"get_state\",\"list_sensor_modes\",\"list_actions\",\"set_controls\",\"set_buffer_mode\",\"set_frames_per_folder\",\"set_clip_merge\",\"set_storage_preroll\",\"storage_preroll\",\"controls_last_input\",\"scan_i2c\",\"test_output\",\"set_iso\",\"set_iso_auto\",\"set_exposure_compensation\",\"set_exposure_metering\",\"set_fps\",\"set_shutter_us\",\"set_shutter_auto\",\"set_wb\",\"set_wb_auto\",\"set_resolution\",\"set_record_format\",\"set_cdng_compression\",\"set_cdng_log\",\"set_lossy_dng_ratio\",\"set_prores_profile\",\"set_prores_color_profile\",\"set_cdng_preview_color_profile\",\"set_tuning_file\",\"set_raw_bit_depth\",\"set_clear_hdr\",\"set_hdr_threshold_high\",\"set_hdr_threshold_low\",\"set_hdr_blend\",\"set_hdr_gain_adder\",\"set_h264_resolution\",\"set_timecode_mode\",\"set_conform_fps\",\"set_clip_name_template\",\"preview_clip_name\",\"set_fps_phase_lock\",\"set_media_trim\",\"set_preview_tdn\",\"set_stop_on_dropped_frame\",\"set_fps_speed_ramp\",\"set_af_mode\",\"set_af_range\",\"set_af_speed\",\"set_af_window\",\"set_photo_mode_enabled\",\"set_photo_long_exposure_enabled\",\"set_photo_bracketing_enabled\",\"set_photo_bracketing_ev\",\"set_photo_timer\",\"set_photo_burst\",\"set_photo_format\",\"set_photo_timelapse\",\"timelapse_start\",\"timelapse_stop\",\"set_focus_peaking_enabled\",\"set_focus_peaking_threshold\",\"set_focus_peaking_color\",\"set_zebra_enabled\",\"set_zebra_threshold\",\"set_false_color_enabled\",\"set_false_color_mode\",\"set_lut_preview_enabled\",\"set_lut_preview_file\",\"set_guides_enabled\",\"set_guides_type\",\"set_guides_thickness\",\"set_center_marker_enabled\",\"set_center_marker_type\",\"set_grayscale_enabled\",\"set_smpte_enabled\",\"set_anamorphic_desqueeze_enabled\",\"set_anamorphic_ratio\",\"set_external_monitor_enabled\",\"set_external_monitor_mode\",\"set_dual_sensor_enabled\",\"set_preview_source\",\"set_hdmi1_source\",\"set_record_cameras\",\"set_cam1_settings\",\"set_cam1_mode\",\"set_external_monitor_info_overlay\",\"set_external_monitor_orientation\",\"set_ui_orientation\",\"set_camera_controls_opacity\",\"set_camera_controls_mode\",\"set_date_time_overlay_enabled\",\"set_recording_frame_enabled\",\"set_frame_buffer_bar_enabled\",\"set_recording_red_timecode_enabled\",\"set_audio_recorded_outline_enabled\",\"set_sound_recorder_enabled\",\"set_record_audio_enabled\",\"set_record_gyro_enabled\",\"set_imu_driver\",\"set_imu_orientation\",\"set_imu_sync_offset\",\"adjust_imu_sync_offset\",\"reset_imu_sync_offset\",\"set_imu_level_reference\",\"clear_imu_level_reference\",\"calibrate_gyro\",\"get_lens\",\"set_lens\",\"set_live_audio_monitoring_enabled\",\"set_audio_meter_enabled\",\"set_audio_input_device\",\"set_audio_output_device\",\"set_input_volume\",\"set_headphone_volume\",\"set_battery_type\",\"set_battery_capacity\",\"set_custom_battery_wh\",\"set_custom_battery_voltage\",\"set_sleep_mode\",\"set_favorites_order\",\"set_value_steps\",\"get_mode_ladder\",\"set_mode_ladder\",\"apply_time_zone\",\"apply_date_time\",\"set_fan_mode\",\"set_boot_config\",\"format_media\",\"eject_media\",\"mount_media\",\"run_media_speed_test\",\"capture_photo\",\"record_start\",\"record_stop\",\"preview_subscribe\",\"restart_system\",\"power_off_system\",\"shutdown\"]");
+        return okReply(command.id, "\"commands\":[\"get_state\",\"list_sensor_modes\",\"list_actions\",\"set_controls\",\"set_buffer_mode\",\"set_frames_per_folder\",\"set_clip_merge\",\"set_storage_preroll\",\"storage_preroll\",\"controls_last_input\",\"scan_i2c\",\"test_output\",\"set_iso\",\"set_iso_auto\",\"set_exposure_compensation\",\"set_exposure_metering\",\"set_fps\",\"set_shutter_us\",\"set_shutter_auto\",\"set_wb\",\"set_wb_auto\",\"set_resolution\",\"set_record_format\",\"set_cdng_compression\",\"set_cdng_log\",\"set_lossy_dng_ratio\",\"set_prores_profile\",\"set_prores_color_profile\",\"set_cdng_preview_color_profile\",\"set_tuning_file\",\"set_raw_bit_depth\",\"set_clear_hdr\",\"set_hdr_threshold_high\",\"set_hdr_threshold_low\",\"set_hdr_blend\",\"set_hdr_gain_adder\",\"set_h264_resolution\",\"set_timecode_mode\",\"set_conform_fps\",\"set_clip_name_template\",\"preview_clip_name\",\"set_fps_phase_lock\",\"set_media_trim\",\"set_preview_tdn\",\"set_stop_on_dropped_frame\",\"set_fps_speed_ramp\",\"set_af_mode\",\"set_af_range\",\"set_af_speed\",\"set_af_window\",\"set_photo_mode_enabled\",\"set_photo_long_exposure_enabled\",\"set_photo_bracketing_enabled\",\"set_photo_bracketing_ev\",\"set_photo_timer\",\"set_photo_burst\",\"set_photo_format\",\"set_photo_timelapse\",\"timelapse_start\",\"timelapse_stop\",\"set_focus_peaking_enabled\",\"set_focus_peaking_threshold\",\"set_focus_peaking_color\",\"set_zebra_enabled\",\"set_zebra_threshold\",\"set_false_color_enabled\",\"set_false_color_mode\",\"set_lut_preview_enabled\",\"set_lut_preview_file\",\"set_guides_enabled\",\"set_guides_type\",\"set_guides_thickness\",\"set_center_marker_enabled\",\"set_center_marker_type\",\"set_grayscale_enabled\",\"set_smpte_enabled\",\"set_anamorphic_desqueeze_enabled\",\"set_anamorphic_ratio\",\"set_external_monitor_enabled\",\"set_external_monitor_mode\",\"set_dual_sensor_enabled\",\"set_preview_source\",\"set_hdmi1_source\",\"set_record_cameras\",\"set_cam1_settings\",\"set_cam1_mode\",\"set_external_monitor_info_overlay\",\"set_external_monitor_orientation\",\"set_ui_orientation\",\"set_camera_controls_opacity\",\"set_camera_controls_mode\",\"set_date_time_overlay_enabled\",\"set_recording_frame_enabled\",\"set_frame_buffer_bar_enabled\",\"set_recording_red_timecode_enabled\",\"set_audio_recorded_outline_enabled\",\"set_sound_recorder_enabled\",\"set_record_audio_enabled\",\"set_record_gyro_enabled\",\"set_imu_driver\",\"set_imu_orientation\",\"set_imu_sync_offset\",\"adjust_imu_sync_offset\",\"reset_imu_sync_offset\",\"set_imu_level_reference\",\"clear_imu_level_reference\",\"calibrate_gyro\",\"get_lens\",\"set_lens\",\"set_live_audio_monitoring_enabled\",\"set_audio_meter_enabled\",\"set_audio_input_device\",\"set_audio_output_device\",\"set_input_volume\",\"set_headphone_volume\",\"set_battery_type\",\"set_battery_capacity\",\"set_custom_battery_wh\",\"set_custom_battery_voltage\",\"set_sleep_mode\",\"set_favorites_order\",\"set_value_steps\",\"get_mode_ladder\",\"set_mode_ladder\",\"apply_time_zone\",\"apply_date_time\",\"set_fan_mode\",\"set_boot_config\",\"format_media\",\"eject_media\",\"mount_media\",\"run_media_speed_test\",\"start_sd_backup\",\"cancel_sd_backup\",\"capture_photo\",\"record_start\",\"record_stop\",\"preview_subscribe\",\"restart_system\",\"power_off_system\",\"shutdown\"]");
 
     if (command.name == "get_state") {
         const auto mediaWrite = camera_.mediaWriteStatus();
@@ -16363,6 +16661,16 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
             ",\"bytes\":" + std::to_string(mediaSpeedTestRunning_ ? mediaSpeedCurrentBytes_ : mediaSpeedLastBytes_) +
             ",\"used_fio\":" + ((mediaSpeedTestRunning_ ? mediaSpeedCurrentUsedFio_ : mediaSpeedLastUsedFio_) ? "true" : "false") +
             ",\"error\":\"" + escapeJson(mediaSpeedError_) + "\"");
+    }
+    if (command.name == "start_sd_backup") {
+        std::string errorMessage;
+        if (!startSdBackup(&errorMessage))
+            return errorReply(command.id, errorMessage);
+        return okReply(command.id, "\"sd_backup_started\":true");
+    }
+    if (command.name == "cancel_sd_backup") {
+        cancelSdBackup();
+        return okReply(command.id, "\"sd_backup_cancelled\":true");
     }
     if (command.name == "run_media_speed_test") {
         std::string errorMessage;

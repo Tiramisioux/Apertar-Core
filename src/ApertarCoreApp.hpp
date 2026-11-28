@@ -182,6 +182,12 @@ private:
     void stopMediaTrim();
     std::string mediaTrimStateJson() const;
     bool mediaTrimMayRun() const;
+    // SD card backup (root helper apertar-sd-backup): one worker thread, see runSdBackup().
+    bool startSdBackup(std::string *error);
+    void cancelSdBackup();
+    void runSdBackup();
+    void stopSdBackup();
+    std::string sdBackupStateJson() const;
     void waitForMediaTrim(const std::string &commandName, int blockMs);
     // Merge worker for split clips ([storage] frames_per_folder, cdng/ClipMerge.hpp), on the trim worker's pattern:
     // clipMerge() only requests a scan; one thread (nice 10) renames part_*/ frames back into the clip root while the
@@ -381,6 +387,22 @@ private:
     storagepreroll::Trigger storagePrerollTrigger_ = storagepreroll::Trigger::Manual;
     unsigned storagePrerollSeconds_ = 2;
     int storagePrerollDelayMs_ = 0;
+
+    // SD card backup worker. sdBackupMutex_ guards the state fields below and is held for short changes only.
+    std::thread sdBackupThread_;
+    std::atomic<bool> sdBackupRunning_{false};      // from start_sd_backup until the helper has ended
+    std::atomic<bool> sdBackupCancel_{false};
+    std::atomic<pid_t> sdBackupPid_{0};             // the sudo process, for SIGTERM
+    mutable std::mutex sdBackupMutex_;
+    std::string sdBackupState_ = "idle";            // idle copy shrink compress done failed cancelled
+    uint64_t sdBackupDone_ = 0;
+    uint64_t sdBackupTotal_ = 0;
+    uint64_t sdBackupSize_ = 0;
+    int64_t sdBackupStartedMs_ = 0;                 // unix ms
+    int64_t sdBackupStartedSteadyMs_ = 0;
+    int64_t sdBackupEndedSteadyMs_ = 0;
+    std::string sdBackupPath_;
+    std::string sdBackupError_;
 
     // Media trim worker. mediaTrimMutex_ is only ever held for short state changes, never while the helper runs and
     // never together with commandMutex_ in the worker, so handleCommand may wait on it while holding commandMutex_.
