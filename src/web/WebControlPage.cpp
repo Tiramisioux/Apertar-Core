@@ -1788,6 +1788,91 @@ std::string_view webControlPageHtml()
       color: var(--muted);
     }
 
+    /* Steps you can edit: handle, menus, order bar. Rows wrap; nothing is wider than the card. */
+    .ladder-order {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+    }
+
+    .ladder-order-text {
+      font-size: 13px;
+      font-weight: 600;
+      color: #d4d4d8;
+    }
+
+    .ladder-handle {
+      flex: 0 0 auto;
+      width: 28px;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #71717a;
+      font-size: 18px;
+      line-height: 1;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .ladder-row.locked .ladder-handle {
+      cursor: default;
+      opacity: 0.4;
+    }
+
+    .ladder-row.dragging {
+      opacity: 0.4;
+    }
+
+    .ladder-row.drop-before {
+      box-shadow: 0 -3px 0 var(--info);
+    }
+
+    .ladder-row.drop-after {
+      box-shadow: 0 3px 0 var(--info);
+    }
+
+    .ladder-ghost {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 1000;
+      pointer-events: none;
+      opacity: 0.85;
+    }
+
+    .ladder-controls {
+      flex: 1 1 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 12px;
+      min-width: 0;
+    }
+
+    .ladder-control {
+      flex: 1 1 140px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ladder-control .settings-select {
+      min-height: 44px;
+      border-radius: 14px;
+      padding-left: 12px;
+    }
+
+    .ladder-row-warn {
+      flex: 1 1 100%;
+      font-size: 13px;
+      color: #fbbf24;
+    }
+
     .pill-grid.ladder-pair {
       grid-template-columns: repeat(2, 88px);
     }
@@ -5894,6 +5979,11 @@ std::string_view webControlPageHtml()
                   <span class="input-label">Steps</span>
                   <span class="ladder-note">Best picture first. Measured take lengths, hot drive.</span>
                 </div>
+                <div class="ladder-order hidden" id="settingsModeLadderOrderBar">
+                  <span class="ladder-order-text" id="settingsModeLadderOrder"></span>
+                  <button type="button" class="ladder-add" id="settingsModeLadderReset">Reset to suggested</button>
+                </div>
+                <div class="subtle-note hidden" id="settingsModeLadderEditNote"></div>
                 <div class="ladder-list" id="settingsModeLadderList"></div>
               </div>
               <div class="field-stack ladder-dim">
@@ -9060,10 +9150,272 @@ std::string_view webControlPageHtml()
       renderLadderEditor();
     }
 
-    // One step: a mode Dynamic resolution may pick, with the FPS it serves and why, as Core says it.
+    // ladder-pure begin: text building and ordering, no DOM (the desk test runs this block alone).
+    // The step text Core parses: WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:COMPRESSION[:LOG]]], an empty field = suggested.
+    // edit overrides what the step holds ({ up_to, compression, log }); short = the 3-field form (all auto).
+    function ladderStepText(step, edit, short) {
+      if (short)
+        return step.mode;
+      const e = edit || {};
+      const upTo = "up_to" in e ? Number(e.up_to) || 0 : Number(step.up_to_set) || 0;
+      const compression = "compression" in e ? String(e.compression) : String(step.compression_set || "");
+      const log = "log" in e ? String(e.log) : (step.log_set === "on" || step.log_set === "off" ? step.log_set : "");
+      const fields = [upTo > 0 ? String(upTo) : "", compression === "auto" ? "" : compression, log === "auto" ? "" : log];
+      while (fields.length > 0 && fields[fields.length - 1] === "")
+        fields.pop();
+      return step.mode + (fields.length > 0 ? ":" + fields.join(":") : "");
+    }
+
+    // The whole list, in the order shown; edit applies to the step whose key is edit.mode.
+    function ladderModesText(steps, edit, short) {
+      return steps.map((step) => ladderStepText(step, edit && edit.mode === step.mode ? edit : null, short)).join(",");
+    }
+
+    // The steps after moving the one at `from` to the drop slot (0..n, the gap before step `slot`).
+    function ladderMoveStep(steps, from, slot) {
+      const next = steps.slice();
+      const moved = next.splice(from, 1)[0];
+      next.splice(slot > from ? slot - 1 : slot, 0, moved);
+      return next;
+    }
+
+    // The slot (0..n) for a pointer at y: before the first row whose middle is below it.
+    function ladderDropSlot(middles, y) {
+      const at = middles.findIndex((middle) => y < middle);
+      return at < 0 ? middles.length : at;
+    }
+
+    // "Up to" menu: Auto, the operator's FPS list up to the mode's ceiling (in the effective compression), the value
+    // already set when it is none of them, and Other.
+    function ladderUpToOptions(step, fpsSteps) {
+      const ceilings = step.ceilings && typeof step.ceilings === "object" ? step.ceilings : null;
+      const ceiling = ceilings ? Number(ceilings[step.compression || "none"]) || 0 : 0;
+      const set = Number(step.up_to_set) || 0;
+      const values = fpsSteps.filter((value) => value >= 1 && value <= 280 && (!ceilings || value <= ceiling + 0.0005));
+      if (set > 0 && !values.some((value) => Math.abs(value - set) < 0.0005))
+        values.push(set);
+      values.sort((a, b) => a - b);
+      const options = [{ value: "0", label: "Auto (" + (Number(step.up_to_suggested) || 0) + " fps)" }]
+        .concat(values.map((value) => ({ value: String(value), label: value + " fps" })));
+      options.push({ value: "other", label: "Other…" });
+      return options;
+    }
+
+    // Compression menu: Auto (the table's choice) and each compression the mode can run (ceiling above 0).
+    function ladderCompressionOptions(step) {
+      const ceilings = step.ceilings && typeof step.ceilings === "object" ? step.ceilings : null;
+      const set = String(step.compression_set || "");
+      const suggested = ladderCompressions.find((entry) => entry.value === step.compression_suggested);
+      const options = [{ value: "", label: "Auto" + (suggested ? " (" + suggested.label + ")" : "") }];
+      ladderCompressions.forEach((entry) => {
+        if (!ceilings || Number(ceilings[entry.value]) > 0 || entry.value === set)
+          options.push({ value: entry.value, label: entry.label });
+      });
+      return options;
+    }
+    // ladder-pure end
+
+    const ladderDrag = { from: -1, slot: -1, active: false, bound: false };
+
+    function ladderLocked() {
+      return !!(state.snapshot && state.snapshot.recording) || state.ladderSaving;
+    }
+
+    function ladderShowMarker(rows, slot) {
+      rows.forEach((row) => row.classList.remove("drop-before", "drop-after"));
+      if (slot < 0 || rows.length === 0)
+        return;
+      if (slot < rows.length)
+        rows[slot].classList.add("drop-before");
+      else
+        rows[rows.length - 1].classList.add("drop-after");
+    }
+
+    function ladderCurrentSteps() {
+      const server = state.ladderServer;
+      return server && Array.isArray(server.steps) ? server.steps : [];
+    }
+
+    function ladderDropAt(from, slot) {
+      const steps = ladderCurrentSteps();
+      if (from < 0 || from >= steps.length || slot === from || slot === from + 1)
+        return;
+      // A drop makes the order the operator's: manual, steps as shown.
+      void setModeLadder({ modes: ladderModesText(ladderMoveStep(steps, from, slot)), order: "manual" });
+    }
+
+    function ladderRowMiddles(list) {
+      return Array.from(list.querySelectorAll(".ladder-row")).map((row) => {
+        const rect = row.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      });
+    }
+
+    // Mouse: HTML5 drag from the handle. Touch / pen: long-press the handle, then move (pointer events).
+    function ladderAttachDrag(item, handle, index) {
+      const list = document.getElementById("settingsModeLadderList");
+      handle.draggable = true;
+      let pointerType = "mouse";
+      handle.addEventListener("dragstart", (event) => {
+        // Touch has its own long-press drag below: the browser's own must not start too.
+        if (ladderLocked() || pointerType !== "mouse") {
+          event.preventDefault();
+          return;
+        }
+        ladderDrag.from = index;
+        ladderDrag.slot = -1;
+        ladderDrag.active = true;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", "ladder-step");
+        try { event.dataTransfer.setDragImage(item, 20, 20); } catch (error) { /* the default image */ }
+        item.classList.add("dragging");
+      });
+      handle.addEventListener("dragend", () => {
+        item.classList.remove("dragging");
+        ladderShowMarker(Array.from(list.querySelectorAll(".ladder-row")), -1);
+        ladderDrag.active = false;
+      });
+      handle.addEventListener("pointerdown", (event) => {
+        pointerType = event.pointerType || "mouse";
+        if (pointerType === "mouse" || ladderLocked())
+          return;
+        const startX = event.clientX;
+        const startY = event.clientY;
+        let timer = 0;
+        const stop = () => {
+          window.clearTimeout(timer);
+          window.removeEventListener("pointermove", moved);
+          window.removeEventListener("pointerup", stop);
+          window.removeEventListener("pointercancel", stop);
+        };
+        const moved = (move) => {
+          if (Math.hypot(move.clientX - startX, move.clientY - startY) > 10)
+            stop();
+        };
+        timer = window.setTimeout(() => {
+          stop();
+          ladderPointerDrag(event, item, index);
+        }, 300);
+        window.addEventListener("pointermove", moved);
+        window.addEventListener("pointerup", stop);
+        window.addEventListener("pointercancel", stop);
+      });
+    }
+
+    function ladderPointerDrag(startEvent, item, index) {
+      const list = document.getElementById("settingsModeLadderList");
+      const rect = item.getBoundingClientRect();
+      const ghost = item.cloneNode(true);
+      ghost.classList.add("ladder-ghost");
+      ghost.style.width = rect.width + "px";
+      document.body.appendChild(ghost);
+      item.classList.add("dragging");
+      ladderDrag.active = true;
+      if (navigator.vibrate) {
+        try { navigator.vibrate(15); } catch (error) { /* no haptics */ }
+      }
+      let slot = index;
+      const place = (event) => {
+        ghost.style.transform = "translate(" + rect.left + "px," + (event.clientY - rect.height / 2) + "px)";
+        slot = ladderDropSlot(ladderRowMiddles(list), event.clientY);
+        ladderShowMarker(Array.from(list.querySelectorAll(".ladder-row")), slot);
+      };
+      const block = (event) => event.preventDefault();
+      const finish = (apply) => {
+        window.removeEventListener("pointermove", place);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("touchmove", block);
+        ghost.remove();
+        item.classList.remove("dragging");
+        ladderShowMarker(Array.from(list.querySelectorAll(".ladder-row")), -1);
+        ladderDrag.active = false;
+        if (apply)
+          ladderDropAt(index, slot);
+      };
+      const onUp = () => finish(true);
+      const onCancel = () => finish(false);
+      window.addEventListener("pointermove", place);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("touchmove", block, { passive: false });
+      place(startEvent);
+    }
+
+    // The list takes the mouse drop once; rows come and go inside it.
+    function ladderBindList(list) {
+      if (ladderDrag.bound)
+        return;
+      ladderDrag.bound = true;
+      list.addEventListener("dragover", (event) => {
+        if (!ladderDrag.active)
+          return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        ladderDrag.slot = ladderDropSlot(ladderRowMiddles(list), event.clientY);
+        ladderShowMarker(Array.from(list.querySelectorAll(".ladder-row")), ladderDrag.slot);
+      });
+      list.addEventListener("drop", (event) => {
+        if (!ladderDrag.active)
+          return;
+        event.preventDefault();
+        ladderShowMarker(Array.from(list.querySelectorAll(".ladder-row")), -1);
+        ladderDropAt(ladderDrag.from, ladderDropSlot(ladderRowMiddles(list), event.clientY));
+      });
+    }
+
+    // One select with a label above it; change goes to onChange(value).
+    function createLadderSelect(label, options, value, disabled, onChange) {
+      const field = createDomElement("label", "ladder-control");
+      field.appendChild(createDomElement("span", "input-label", label));
+      const select = createDomElement("select", "settings-select");
+      options.forEach((option) => {
+        const element = createDomElement("option", "", option.label);
+        element.value = option.value;
+        select.appendChild(element);
+      });
+      select.value = value;
+      select.disabled = disabled;
+      select.setAttribute("aria-label", label);
+      select.addEventListener("change", () => onChange(select.value));
+      field.appendChild(select);
+      return field;
+    }
+
+    // One edit of one step: the full list goes to Core, which answers with the steps the card then draws.
+    function ladderEditStep(step, edit) {
+      void setModeLadder({ modes: ladderModesText(ladderCurrentSteps(), Object.assign({ mode: step.mode }, edit)) });
+    }
+
+    function ladderEditUpTo(step, value) {
+      if (value === "other") {
+        const text = window.prompt("Up to (fps, 1-280)", String(Number(step.cap) || ""));
+        const number = text === null ? NaN : Math.round(Number(text));
+        if (text !== null && !(number >= 1 && number <= 280))
+          showToast("Up to is 1 to 280 fps.", true);
+        if (number >= 1 && number <= 280)
+          ladderEditStep(step, { up_to: number });
+        else
+          renderLadderRows();
+        return;
+      }
+      ladderEditStep(step, { up_to: Number(value) || 0 });
+    }
+
+    // One step: a mode Dynamic resolution may pick, with the FPS it serves and why, as Core says it. Menus and the
+    // handle only when Core sent the override fields (an older Core's step has no mode key).
     function createLadderStep(mode, step, index) {
-      const item = createDomElement("div", "ladder-row");
+      const editable = typeof step.mode === "string" && step.mode !== "" && typeof step.up_to_suggested === "number";
+      const locked = ladderLocked();
+      const item = createDomElement("div", "ladder-row" + (editable && locked ? " locked" : ""));
       const main = createDomElement("div", "ladder-row-main");
+      if (editable && ladderCurrentSteps().length > 1) {
+        const handle = createDomElement("div", "ladder-handle", "⠿");
+        handle.title = "Drag to change the order";
+        handle.setAttribute("aria-hidden", "true");
+        ladderAttachDrag(item, handle, index);
+        main.appendChild(handle);
+      }
       main.appendChild(createDomElement("span", "ladder-badge", String(index + 1)));
       const frame = fillCropFrame(createDomElement("div", "crop-frame"), ladderCrop(mode));
       frame.setAttribute("aria-hidden", "true");
@@ -9083,7 +9435,39 @@ std::string_view webControlPageHtml()
         text.appendChild(createDomElement("div", "ladder-row-desc", step.why));
       main.appendChild(text);
       item.appendChild(main);
+      if (!editable)
+        return item;
+      const controls = createDomElement("div", "ladder-controls");
+      const fpsSteps = valueStepsFromSnapshot(state.snapshot, "fps_steps", [24, 25, 30, 50, 60]);
+      controls.appendChild(createLadderSelect("Up to", ladderUpToOptions(step, fpsSteps), String(Number(step.up_to_set) || 0), locked,
+        (value) => ladderEditUpTo(step, value)));
+      controls.appendChild(createLadderSelect("Compression", ladderCompressionOptions(step), String(step.compression_set || ""), locked,
+        (value) => ladderEditStep(step, { compression: value })));
+      if (step.log_available !== false)
+        controls.appendChild(createLadderSelect("Log", [{ value: "auto", label: "Auto" }, { value: "on", label: "On" }, { value: "off", label: "Off" }],
+          step.log_set === "on" || step.log_set === "off" ? step.log_set : "auto", locked, (value) => ladderEditStep(step, { log: value })));
+      item.appendChild(controls);
+      if (step.over_measured === true)
+        item.appendChild(createDomElement("div", "ladder-row-warn",
+          "Above the measured " + (Number(step.up_to_suggested) || 0) + " fps: expect dropped frames."));
       return item;
+    }
+
+    // The order indicator, Reset to suggested and the recording note: only for a Core that sends order.
+    function renderLadderOrder(server) {
+      const bar = document.getElementById("settingsModeLadderOrderBar");
+      const note = document.getElementById("settingsModeLadderEditNote");
+      const steps = server && Array.isArray(server.steps) ? server.steps : [];
+      const known = !!server && (server.order === "auto" || server.order === "manual") && steps.length > 0 && steps.every((step) => typeof step.mode === "string");
+      bar.classList.toggle("hidden", !known);
+      note.classList.toggle("hidden", !known || !(state.snapshot && state.snapshot.recording));
+      if (!known)
+        return;
+      setText("settingsModeLadderOrder", "Order: " + (server.order === "manual" ? "Manual" : "Suggested"));
+      setText("settingsModeLadderEditNote", "Stop recording to change the steps.");
+      const reset = document.getElementById("settingsModeLadderReset");
+      reset.disabled = ladderLocked();
+      reset.onclick = () => void setModeLadder({ modes: ladderModesText(steps, null, true), order: "auto" });
     }
 
     // Rebuilt only here: after Core's answer arrives. The 1 s poll never rebuilds them.
@@ -9091,8 +9475,10 @@ std::string_view webControlPageHtml()
       const list = document.getElementById("settingsModeLadderList");
       if (!list)
         return;
+      ladderBindList(list);
       list.innerHTML = "";
       const server = state.ladderServer;
+      renderLadderOrder(server);
       if (!server) {
         list.appendChild(createDomElement("div", "preset-empty", state.ladderError || "Loading Dynamic resolution…"));
         return;
@@ -9104,7 +9490,8 @@ std::string_view webControlPageHtml()
         return;
       }
       steps.forEach((step, index) => {
-        const entry = modes[index] || {};
+        // The step's own mode when Core names it (the steps follow the order Dynamic resolution tries), else by index.
+        const entry = (typeof step.mode === "string" ? modes.find((rung) => ladderKey(rung) === step.mode) : null) || modes[index] || {};
         list.appendChild(createLadderStep({ width: Number(entry.width), height: Number(entry.height), bits: Number(entry.bits),
           clear_hdr: entry.clear_hdr === true }, step, index));
       });
@@ -9323,6 +9710,8 @@ std::string_view webControlPageHtml()
       } finally {
         state.ladderSaving = false;
         renderSensorModes();
+        if (!modesIsCam1())
+          renderLadderRows();
       }
     }
 
