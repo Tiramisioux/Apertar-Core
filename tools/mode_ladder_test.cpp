@@ -1,5 +1,5 @@
 // Host test for src/camera/ModeLadder.hpp (the ladder from its saved text, an old mode_ladder.conf and the
-// get/set_mode_ladder JSON): the aspect filter.
+// get/set_mode_ladder JSON): the aspect filter, and the manual steps (UPTO, compression, Log, order).
 //   g++ -std=c++20 -O2 -Wall -Wextra -I src -I include tools/mode_ladder_test.cpp -o /tmp/mlt && /tmp/mlt
 #include "camera/ModeLadder.hpp"
 #include "camera/SustainedFps.hpp"
@@ -127,13 +127,13 @@ int main()
         check(aspectsText({ "16:9", "2.39:1" }) == "16:9,2.39:1" && aspectsText({}).empty(), "aspectsText: joined by commas, All empty");
     }
 
-    // ---- parseModes: the old fields are read and dropped ----
+    // ---- parseModes with keepFields = false (an old mode_ladder.conf): the old fields are read and dropped ----
     {
         std::vector<Rung> out;
         std::string error;
-        check(parseModes(kRungs, out, error) && modesText(out) == kModes && out[0].compression.empty(),
+        check(parseModes(kRungs, out, error, /*keepFields=*/false) && modesText(out) == kModes && out[0].compression.empty(),
               "parseModes: threshold, compression and Log of an old ladder text are dropped");
-        check(parseModes("3840x2160:16:hdr:25:none:log10,1920x1080:10:sdr::lossy_3to1", out, error) && out.size() == 2,
+        check(parseModes("3840x2160:16:hdr:25:none:log10,1920x1080:10:sdr::lossy_3to1", out, error, false) && out.size() == 2,
               "parseModes: the old spellings of the extra fields still read");
         error.clear();
         check(!parseModes("3840x2160:99:sdr", out, error) && contains(error, "size, bits"), "parseModes: bits 99 is refused and named");
@@ -167,7 +167,7 @@ int main()
         info[1].neverUsed = true; info[1].why = "second \"quoted\"";
         const std::string json = toJson(l, states, 0, info, {}, {}, {});
         check(contains(json, "\"steps\":[{\"label\":\"4K Clear HDR 16-bit\",\"cap\":20,\"from\":0,\"fps30\":20,\"fps_short\":27,\"minutes\":5,"
-                             "\"basis\":\"unconfirmed\",\"wall\":\"back end\",\"never_used\":false,\"why\":\"first\"}"),
+                             "\"basis\":\"unconfirmed\",\"wall\":\"back end\",\"never_used\":false,\"why\":\"first\","),
               "toJson steps: label, cap, from, the table's numbers, the take length and the sentence");
         check(contains(json, "\"label\":\"4K SDR 12-bit\",\"cap\":20,\"from\":20,") && contains(json, "\"never_used\":true,\"why\":\"second \\\"quoted\\\"\""),
               "toJson steps: the second step serves nothing above the first (from 20), never_used, the text is escaped");
@@ -296,6 +296,99 @@ int main()
               "toJson: tdn off_in_4k");
         check(!fromText(true, kModes, "").tdnOff && contains(toJson(fromText(true, kModes, ""), std::vector<RungState>(3), -1, {}, {}, {}, {}), "\"tdn\":\"keep\""),
               "toJson: tdn keep by default");
+    }
+
+    // ---- manual steps: UPTO, compression and Log per mode, and the order ----
+    {
+        const std::string longText = "3840x2160:16:hdr:25::on,3840x2160:12:sdr:33:lossless_jpeg:on,1920x1080:12:sdr:50,1920x1080:10:sdr";
+        std::vector<Rung> r;
+        std::string error;
+        check(parseModes(longText, r, error) && r.size() == 4, "long form: parses");
+        check(r[0].upTo == 25 && r[0].compressionSet.empty() && r[0].log == 1, "long form: UPTO 25, compression auto, Log on");
+        check(r[1].upTo == 33 && r[1].compressionSet == "lossless_jpeg" && r[1].log == 1, "long form: all three set");
+        check(r[2].upTo == 50 && r[2].compressionSet.empty() && r[2].log == -1, "long form: only UPTO");
+        check(fieldsAuto(r[3]), "short form: a mode with three fields is all auto");
+        check(modesText(r) == "3840x2160:16:hdr:25::on,3840x2160:12:sdr:33:lossless_jpeg:on,1920x1080:12:sdr:50::,1920x1080:10:sdr",
+              "long form: prints the long form for a set mode, short for an auto one");
+        std::vector<Rung> again;
+        check(parseModes(modesText(r), again, error) && modesText(again) == modesText(r), "long form: print then parse round trip");
+        check(parseModes("3840x2160:12:sdr:auto:auto:auto,1920x1080:12:sdr:::", again, error) && modesText(again) == "3840x2160:12:sdr,1920x1080:12:sdr",
+              "auto words and empty fields are auto: the short form is printed");
+        check(modesText(fromText(true, kModes, "").rungs) == kModes, "short form while every field is auto");
+        check(parseModes("3840x2160:12:sdr:25:none:8", r, error) && r[0].log == 1 && r[0].compressionSet == "none", "legacy Log word 8 is on");
+        check(parseModes("3840x2160:12:sdr:25:none:12", r, error) && r[0].log == 1, "legacy Log word 12 is on");
+        check(parseModes("3840x2160:12:sdr:25:none:0", r, error) && r[0].log == 0, "legacy Log word 0 is off");
+        for (const char *bad : { "3840x2160:12:sdr:0", "3840x2160:12:sdr:281", "3840x2160:12:sdr:x", "3840x2160:12:sdr:25:zip",
+                                 "3840x2160:12:sdr:25:none:maybe", "3840x2160:12:sdr:25:none:on:more", "3840x2160:12:sdr:-5" })
+            check(!parseModes(bad, r, error), (std::string("rejected: ") + bad).c_str());
+        check(parseModes("3840x2160:12:sdr:1:none:on,3840x2160:16:hdr:280", r, error), "UPTO 1 and 280 are in range");
+        // An old mode_ladder.conf keeps its fields out of the ladder, even ones the long form would refuse.
+        const Ladder old = parseFile("enabled=true\nresolutions=3840x2160:12:sdr:500:zip:log,1920x1080:12:sdr:50:none:12\n");
+        check(old.enabled && modesText(old.rungs) == "3840x2160:12:sdr,1920x1080:12:sdr", "parseFile still drops fields 4-6");
+        check(fromText(true, "3840x2160:12:sdr:25::on", "").rungs[0].upTo == 25 && !fromText(true, "3840x2160:12:sdr:25::on", "").manualOrder,
+              "fromText keeps the fields; the order is auto by default");
+        check(fromText(true, kModes, "", false, true).manualOrder, "fromText: dynres_order=manual");
+
+        // The cap of a step.
+        Rung step;
+        check(stepCap(step, true, 40, 33) == 33, "stepCap: auto is the table cap");
+        step.upTo = 25;
+        check(stepCap(step, true, 40, 33) == 25, "stepCap: UPTO below the table");
+        step.upTo = 35;
+        check(stepCap(step, true, 40, 33) == 35, "stepCap: UPTO above the table is the operator's call");
+        check(stepCap(step, true, 40, 0) == 35, "stepCap: UPTO is usable when the table says 0");
+        step.upTo = 60;
+        check(stepCap(step, true, 40, 33) == 40, "stepCap: UPTO never exceeds the mode's ceiling");
+        check(stepCap(step, false, 40, 33) == 0, "stepCap: a mode the format cannot run stays 0");
+        step.compressionSet = "none";
+        check(effectiveCompression(step) == "none", "effectiveCompression: the set one wins over the table's");
+        step.compressionSet.clear();
+        step.compression = "lossless_jpeg";
+        check(effectiveCompression(step) == "lossless_jpeg", "effectiveCompression: auto is the table's");
+
+        // The chooser: a manual UPTO above a 0 table cap, and the saved order.
+        const auto cand = [](unsigned w, unsigned h, unsigned bits, bool hdr, double upTo, double table) {
+            Candidate c;
+            c.mode.width = w; c.mode.height = h; c.mode.bits = bits; c.mode.clearHdr = hdr; c.mode.upTo = upTo;
+            c.usable = true;
+            c.cap = stepCap(c.mode, true, 60, table);
+            return c;
+        };
+        std::vector<Candidate> c = { cand(3840, 2160, 16, true, 25, 0), cand(1920, 1080, 12, false, 0, 60) };
+        check(c[0].cap == 25 && chooseMode(c, 25) == 0 && chooseMode(c, 30) == 1, "chooseMode: UPTO 25 on a step the table gives 0 serves 25");
+        c = { cand(1920, 1080, 12, false, 0, 60), cand(3840, 2160, 16, true, 25, 40) };
+        check(chooseMode(c, 24) == 1, "chooseMode: auto order tries Clear HDR first");
+        check(chooseMode(c, 24, true) == 0, "chooseMode: manual order tries the saved order, the 2K step first");
+        check(useOrder(c, true) == std::vector<size_t>({ 0, 1 }) && useOrder(c, false) == std::vector<size_t>({ 1, 0 }),
+              "useOrder: manual = saved, auto = tryOrder");
+
+        // The reply: order, the long text, the step fields.
+        Ladder l = fromText(true, "3840x2160:16:hdr:25::on,1920x1080:12:sdr", "", false, true);
+        std::vector<RungState> st(2);
+        for (RungState &x : st) { x.valid = x.usable = true; x.modeCeiling = 30; x.ceilingBy[0] = 30; }
+        std::vector<StepInfo> info(2);
+        info[0].upToSuggested = 20; info[0].compressionSuggested = "none"; info[0].logEffective = true; info[0].logAvailable = true;
+        const std::string json = toJson(l, st, 0, info, {}, {}, {});
+        check(contains(json, "\"order\":\"manual\"") && contains(json, "\"resolutions_text\":\"3840x2160:16:hdr:25::on,1920x1080:12:sdr\""),
+              "toJson: order and the long resolutions_text");
+        check(contains(json, "\"mode\":\"3840x2160:16:hdr\"") && contains(json, "\"up_to_set\":25,\"up_to_suggested\":20,\"over_measured\":true"),
+              "toJson: mode key, up_to_set, up_to_suggested, over_measured");
+        check(contains(json, "\"log_set\":\"on\",\"log\":true,\"log_available\":true") && contains(json, "\"log_set\":\"auto\""),
+              "toJson: log_set, log, log_available");
+        check(contains(json, "\"compression_set\":\"\",\"compression_suggested\":\"none\",\"compression\":\"none\""),
+              "toJson: compression_set, compression_suggested, compression");
+        check(contains(toJson(fromText(true, kModes, ""), std::vector<RungState>(3), -1, {}, {}, {}, {}), "\"order\":\"auto\""), "toJson: order auto");
+        // enable_mode adds a mode with auto fields.
+        std::vector<Rung> list;
+        parseModes("3840x2160:12:sdr", list, error);
+        std::vector<Rung> edit;
+        parseModes("1920x1080:12:sdr:50:none:on", edit, error);
+        applyEdit(list, edit, true);
+        check(modesText(list) == "3840x2160:12:sdr,1920x1080:12:sdr", "applyEdit: an enabled mode starts with auto fields");
+        parseModes("3840x2160:12:sdr:30::off,1920x1080:12:sdr:50", list, error);
+        parseModes("3840x2160:12:sdr", edit, error);
+        applyEdit(list, edit, false);
+        check(modesText(list) == "1920x1080:12:sdr:50::", "applyEdit: a disabled mode leaves with its fields");
     }
 
     std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "PASSED", g_failed);

@@ -20,18 +20,31 @@ struct Rung {
     // The raw format the table gives this mode: "none" (uncompressed cDNG), "lossless_jpeg", or empty = the default:
     // Clear HDR uncompressed, SDR lossless. Set by CameraController from the table's cell; never saved or parsed.
     std::string compression;
+    // The operator's overrides of the suggestion (saved with the mode, fields 4-6 of its text). Empty or 0 or -1 =
+    // auto: the table decides.
+    double upTo = 0.0;            // the fps this step serves up to; 0 = the table's cap
+    std::string compressionSet;   // none, lossless_jpeg, lossy_3to1 or lossy_5to1; empty = the table's cell
+    int log = -1;                 // CineMate Log when this step is applied: 1 on, 0 off, -1 = leave the camera's
 };
 
-// What this mode records with: the named compression, else the default for its class.
+// What this mode records with: the operator's compression, else the table's, else the default for its class.
 inline std::string effectiveCompression(const Rung &r)
 {
+    if (!r.compressionSet.empty())
+        return r.compressionSet;
     return !r.compression.empty() ? r.compression : (r.clearHdr ? "none" : "lossless_jpeg");
+}
+
+inline bool fieldsAuto(const Rung &r)
+{
+    return r.upTo <= 0.0 && r.compressionSet.empty() && r.log < 0;
 }
 
 struct Ladder {
     bool enabled = false;     // Dynamic resolution is on: Core honours the table
     bool tdnOff = false;      // dynres_tdn=off_in_4k: turn preview temporal denoise off for an unbinned mode, back on for a binned one
-    std::vector<Rung> rungs;  // the enabled modes, empty = the default list; the order of use is tryOrder's
+    std::vector<Rung> rungs;  // the enabled modes, empty = the default list; the order of use is tryOrder's, or the saved order when manualOrder
+    bool manualOrder = false; // dynres_order=manual: the modes are tried in the saved order (the operator dragged them)
     // The WebUI's aspect filter on Activated sensor modes, the ratios as the card labels them ("16:9",
     // "2.39:1"); empty = All. Kept here so the camera remembers it; it never changes which mode runs.
     std::vector<std::string> aspects;
@@ -70,11 +83,13 @@ inline std::string label(const Rung &r)       // "4K Clear HDR 16-bit", "3840x20
     return size + (r.clearHdr ? " Clear HDR " : " SDR ") + std::to_string(r.bits) + "-bit";
 }
 
-// A list of modes as the settings and set_mode_ladder carry it: WIDTHxHEIGHT:BITS:hdr|sdr joined by ",". The text of
-// an old ladder has up to three more fields (threshold, compression, Log); they are read and dropped: the table
-// decides them now.
-// Example: 3840x2160:16:hdr,3840x2160:12:sdr
-inline bool parseModes(const std::string &text, std::vector<Rung> &out, std::string &error)
+// A list of modes as the settings and set_mode_ladder carry it: WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:COMPRESSION[:LOG]]]
+// joined by ",". The three last fields are the operator's overrides of the suggestion; empty or "auto" = suggested.
+// UPTO is 1-280 fps, COMPRESSION none|lossless_jpeg|lossy_3to1|lossy_5to1, LOG on|off (the old ladder wrote 8, 10 or
+// 12 for on and 0 for off). keepFields = false reads and drops them (an old mode_ladder.conf: its thresholds must not
+// come back).
+// Example: 3840x2160:16:hdr:25::on,3840x2160:12:sdr
+inline bool parseModes(const std::string &text, std::vector<Rung> &out, std::string &error, bool keepFields = true)
 {
     out.clear();
     std::stringstream list(text);
@@ -89,7 +104,7 @@ inline bool parseModes(const std::string &text, std::vector<Rung> &out, std::str
         char *end = nullptr;
         const auto x = f.empty() ? std::string::npos : f[0].find('x');
         if (f.size() < 3 || f.size() > 6 || x == std::string::npos) {
-            error = "\"" + item + "\": expected WIDTHxHEIGHT:BITS:hdr|sdr.";
+            error = "\"" + item + "\": expected WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:COMPRESSION[:LOG]]].";
             return false;
         }
         r.width = static_cast<uint32_t>(std::strtoul(f[0].c_str(), &end, 10));
@@ -101,6 +116,34 @@ inline bool parseModes(const std::string &text, std::vector<Rung> &out, std::str
             return false;
         }
         r.clearHdr = f[2] == "hdr";
+        if (keepFields) {
+            const auto isAuto = [&](size_t i) { return i >= f.size() || f[i].empty() || f[i] == "auto"; };
+            if (!isAuto(3)) {
+                const double v = std::strtod(f[3].c_str(), &end);
+                if (*end != '\0' || !(v >= 1.0 && v <= 280.0)) {
+                    error = "\"" + item + "\": UPTO is 1 to 280 fps, or auto.";
+                    return false;
+                }
+                r.upTo = v;
+            }
+            if (!isAuto(4)) {
+                if (f[4] != "none" && f[4] != "lossless_jpeg" && f[4] != "lossy_3to1" && f[4] != "lossy_5to1") {
+                    error = "\"" + item + "\": compression is none, lossless_jpeg, lossy_3to1, lossy_5to1 or auto.";
+                    return false;
+                }
+                r.compressionSet = f[4];
+            }
+            if (!isAuto(5)) {
+                if (f[5] == "on" || f[5] == "8" || f[5] == "10" || f[5] == "12")
+                    r.log = 1;
+                else if (f[5] == "off" || f[5] == "0")
+                    r.log = 0;
+                else {
+                    error = "\"" + item + "\": Log is on, off or auto.";
+                    return false;
+                }
+            }
+        }
         out.push_back(r);
     }
     if (out.empty()) {
@@ -117,13 +160,25 @@ inline std::string number(double v)
     return o.str();
 }
 
-// The enabled modes as saved: WIDTHxHEIGHT:BITS:hdr|sdr joined by ",".
+// The mode's key: WIDTHxHEIGHT:BITS:hdr|sdr, the short form of its text.
+inline std::string modeKey(const Rung &r)
+{
+    return std::to_string(r.width) + "x" + std::to_string(r.height) + ":" + std::to_string(r.bits) + ":" +
+           (r.clearHdr ? "hdr" : "sdr");
+}
+
+// The enabled modes as saved, joined by ",": the short form of a mode while its three overrides are auto, else the
+// long form with an empty field for each auto one (3840x2160:16:hdr:25::on).
 inline std::string modesText(const std::vector<Rung> &rungs)
 {
     std::string text;
-    for (const auto &r : rungs)
-        text += (text.empty() ? "" : ",") + std::to_string(r.width) + "x" + std::to_string(r.height) + ":" +
-                std::to_string(r.bits) + ":" + (r.clearHdr ? "hdr" : "sdr");
+    for (const auto &r : rungs) {
+        text += (text.empty() ? "" : ",") + modeKey(r);
+        if (fieldsAuto(r))
+            continue;
+        text += ":" + (r.upTo > 0.0 ? number(r.upTo) : std::string()) + ":" +
+                r.compressionSet + ":" + (r.log < 0 ? "" : r.log ? "on" : "off");
+    }
     return text;
 }
 
@@ -184,6 +239,10 @@ struct StepInfo {
     std::string wall;         // back end, encoder, drive, sensor or TDN
     std::string why;
     bool neverUsed = false;   // an earlier step already holds every fps this one does
+    double upToSuggested = 0.0;               // the table's cap for this step with its compression and Log as set
+    std::string compressionSuggested;         // the table cell's compression
+    bool logEffective = false;                // Log in this step: the step's own, else the camera's
+    bool logAvailable = false;                // the format can carry Log
 };
 
 // The get_mode_ladder / set_mode_ladder reply. running = 0-based rung index, -1 = off the ladder. info = one entry
@@ -207,6 +266,10 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
             out += (i ? "," : "") + quote(v[i]);
         return out + "]";
     };
+    const auto ceilings = [](const RungState &st) {
+        return "{\"none\":" + number(st.ceilingBy[0]) + ",\"lossless_jpeg\":" + number(st.ceilingBy[1]) +
+               ",\"lossy_3to1\":" + number(st.ceilingBy[2]) + ",\"lossy_5to1\":" + number(st.ceilingBy[3]) + "}";
+    };
     const auto mode = [&](const Rung &r, const RungState &st) {
         return "\"width\":" + std::to_string(r.width) + ",\"height\":" + std::to_string(r.height) +
                ",\"bits\":" + std::to_string(r.bits) + ",\"clear_hdr\":" + (r.clearHdr ? "true" : "false") +
@@ -216,9 +279,7 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
                ",\"window_w\":" + std::to_string(st.windowWidth) + ",\"window_h\":" + std::to_string(st.windowHeight) +
                ",\"binning\":" + std::to_string(st.binning) +
                ",\"raw_width\":" + std::to_string(st.rawWidth ? st.rawWidth : r.width) +
-               ",\"raw_height\":" + std::to_string(st.rawHeight ? st.rawHeight : r.height) + ",\"ceilings\":{\"none\":" + number(st.ceilingBy[0]) +
-               ",\"lossless_jpeg\":" + number(st.ceilingBy[1]) + ",\"lossy_3to1\":" + number(st.ceilingBy[2]) +
-               ",\"lossy_5to1\":" + number(st.ceilingBy[3]) + "}";
+               ",\"raw_height\":" + std::to_string(st.rawHeight ? st.rawHeight : r.height) + ",\"ceilings\":" + ceilings(st);
     };
     const auto ceilingOf = [](const RungState &st) { return st.usable ? std::max(st.modeCeiling, 0.0) : 0.0; };
     double top = 0.0;
@@ -226,6 +287,7 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
         top = std::max(top, ceilingOf(s[i]));
     std::string out = "{\"enabled\":" + std::string(l.enabled ? "true" : "false") +
         ",\"tdn\":" + (l.tdnOff ? "\"off_in_4k\"" : "\"keep\"") +
+        ",\"order\":" + (l.manualOrder ? "\"manual\"" : "\"auto\"") +
         ",\"resolutions_text\":" + quote(modesText(l.rungs)) +
         ",\"aspects\":" + list(l.aspects) +
         ",\"ceiling\":" + number(top) + ",\"running_resolution\":" + std::to_string(running + 1) +
@@ -241,11 +303,20 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
     from = 0.0;
     for (size_t i = 0; i < l.rungs.size() && i < s.size() && i < info.size(); ++i) {
         const double ceiling = ceilingOf(s[i]);
-        out += std::string(i ? "," : "") + "{\"label\":" + quote(label(l.rungs[i])) +
+        const Rung &r = l.rungs[i];
+        const char *logSet = r.log < 0 ? "auto" : r.log ? "on" : "off";
+        out += std::string(i ? "," : "") + "{\"label\":" + quote(label(r)) +
                ",\"cap\":" + number(ceiling) + ",\"from\":" + number(from) + ",\"fps30\":" + number(info[i].fps30) +
                ",\"fps_short\":" + number(info[i].fpsShort) + ",\"minutes\":" + std::to_string(info[i].minutes) + ",\"basis\":" + quote(info[i].basis) +
                ",\"wall\":" + quote(info[i].wall) + ",\"never_used\":" + (info[i].neverUsed ? "true" : "false") +
-               ",\"why\":" + quote(info[i].why) + "}";
+               ",\"why\":" + quote(info[i].why) +
+               ",\"mode\":" + quote(modeKey(r)) +
+               ",\"up_to_set\":" + number(r.upTo > 0.0 ? r.upTo : 0.0) + ",\"up_to_suggested\":" + number(info[i].upToSuggested) +
+               ",\"over_measured\":" + (r.upTo > 0.0 && r.upTo > info[i].upToSuggested + 0.0005 ? "true" : "false") +
+               ",\"compression_set\":" + quote(r.compressionSet) + ",\"compression_suggested\":" + quote(info[i].compressionSuggested) +
+               ",\"compression\":" + quote(effectiveCompression(r)) + ",\"ceilings\":" + ceilings(s[i]) +
+               ",\"log_set\":\"" + logSet + "\",\"log\":" + (info[i].logEffective ? "true" : "false") +
+               ",\"log_available\":" + (info[i].logAvailable ? "true" : "false") + "}";
         from = std::max(from, ceiling);
     }
     out += "],\"pool\":[";
@@ -271,8 +342,13 @@ inline void applyEdit(std::vector<Rung> &list, const std::vector<Rung> &edit, bo
 {
     for (const Rung &mode : edit) {
         const auto at = std::find_if(list.begin(), list.end(), [&](const Rung &r) { return sameMode(r, mode); });
-        if (enable && at == list.end())
-            list.push_back(mode);
+        if (enable && at == list.end()) {
+            Rung added = mode;   // a mode enabled by itself starts with every field on auto
+            added.upTo = 0.0;
+            added.compressionSet.clear();
+            added.log = -1;
+            list.push_back(added);
+        }
         else if (!enable && at != list.end())
             list.erase(at);
     }
@@ -307,13 +383,15 @@ inline void validateModes(const Ladder &l, const std::vector<RungState> &s,
 // The ladder from the text of its settings (camera_settings.conf keys): the switch, the enabled modes and the
 // aspect filter. A modes text that does not parse is an empty list, which means the default list; a bad filter
 // is All.
-inline Ladder fromText(bool enabled, const std::string &modes, const std::string &aspects, bool tdnOff = false)
+inline Ladder fromText(bool enabled, const std::string &modes, const std::string &aspects, bool tdnOff = false,
+                       bool manualOrder = false, bool keepFields = true)
 {
     Ladder l;
     std::string error;
     l.enabled = enabled;
     l.tdnOff = tdnOff;
-    if (!modes.empty() && !parseModes(modes, l.rungs, error))
+    l.manualOrder = manualOrder;
+    if (!modes.empty() && !parseModes(modes, l.rungs, error, keepFields))
         l.rungs.clear();
     if (!parseAspects(aspects, l.aspects, error))
         l.aspects.clear();
@@ -338,7 +416,7 @@ inline Ladder parseFile(const std::string &text)
         else if (key == "resolutions" || key == "rungs") resolutions = value;   // "rungs": the first name
         else if (key == "aspects") aspects = value;
     }
-    return fromText(enabled, resolutions, aspects);
+    return fromText(enabled, resolutions, aspects, false, false, /*keepFields=*/false);
 }
 
 // Dynamic resolution: one enabled mode with what the camera knows about it right now.
@@ -348,6 +426,16 @@ struct Candidate {
     bool crop = false;      // it reads a smaller window of the sensor than the full frame
     double cap = 0.0;       // the highest fps it serves, a step of SustainedFps.hpp; 0 = not used
 };
+
+// What a step serves: its UPTO when the operator set one, bounded by the mode's own ceiling in the step's compression
+// (the sensor's limit, not a suggestion), else the table's cap. A step with UPTO set is usable even when the table
+// says 0. usable = the sanitiser keeps the mode in this format.
+inline double stepCap(const Rung &r, bool usable, double modeCeiling, double tableCap)
+{
+    if (!usable)
+        return 0.0;
+    return r.upTo > 0.0 ? std::min(r.upTo, std::max(modeCeiling, 0.0)) : tableCap;
+}
 
 // The order the modes are tried in, best first: Clear HDR before SDR, deeper bit depth, a mode of the full frame
 // before a crop-in, more pixels first. Indexes into the candidates.
@@ -382,13 +470,24 @@ inline TdnChoice tdnForMode(bool optionOn, bool unbinned, bool tdn, bool restore
     return { tdn, restore };
 }
 
+// The order Dynamic resolution tries the candidates in: tryOrder's, or as saved when the operator set the order.
+inline std::vector<size_t> useOrder(const std::vector<Candidate> &c, bool manual)
+{
+    if (!manual)
+        return tryOrder(c);
+    std::vector<size_t> order(c.size());
+    for (size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+    return order;
+}
+
 // The first usable mode in that order whose cap reaches targetFps (upper bound inclusive). If none does, the
 // usable mode with the highest cap (the first of equals). An index into the candidates; -1 when none is usable.
-inline int chooseMode(const std::vector<Candidate> &c, double targetFps)
+inline int chooseMode(const std::vector<Candidate> &c, double targetFps, bool manualOrder = false)
 {
     int best = -1;
     double bestCap = 0.0;
-    for (const size_t i : tryOrder(c)) {
+    for (const size_t i : useOrder(c, manualOrder)) {
         if (!c[i].usable || c[i].cap <= 0.0)
             continue;
         if (c[i].cap >= targetFps - 0.0005)
