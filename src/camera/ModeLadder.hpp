@@ -187,8 +187,12 @@ inline std::string modesText(const std::vector<Rung> &rungs)
         text += (text.empty() ? "" : ",") + modeKey(r);
         if (fieldsAuto(r))
             continue;
-        text += ":" + (r.upTo > 0.0 ? number(r.upTo) : std::string()) + ":" +
-                r.compressionSet + ":" + (r.log < 0 ? "" : r.log ? "on" : "off");
+        // Fields after the last one set are left out ("3840x2160:16:hdr:25", not "...:25::").
+        std::string fields = ":" + (r.upTo > 0.0 ? number(r.upTo) : std::string()) + ":" +
+                             r.compressionSet + ":" + (r.log < 0 ? "" : r.log ? "on" : "off");
+        while (!fields.empty() && fields.back() == ':')
+            fields.pop_back();
+        text += fields;
     }
     return text;
 }

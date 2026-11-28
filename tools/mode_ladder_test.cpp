@@ -308,7 +308,7 @@ int main()
         check(r[1].upTo == 33 && r[1].compressionSet == "lossless_jpeg" && r[1].log == 1, "long form: all three set");
         check(r[2].upTo == 50 && r[2].compressionSet.empty() && r[2].log == -1, "long form: only UPTO");
         check(fieldsAuto(r[3]), "short form: a mode with three fields is all auto");
-        check(modesText(r) == "3840x2160:16:hdr:25::on,3840x2160:12:sdr:33:lossless_jpeg:on,1920x1080:12:sdr:50::,1920x1080:10:sdr",
+        check(modesText(r) == "3840x2160:16:hdr:25::on,3840x2160:12:sdr:33:lossless_jpeg:on,1920x1080:12:sdr:50,1920x1080:10:sdr",
               "long form: prints the long form for a set mode, short for an auto one");
         std::vector<Rung> again;
         check(parseModes(modesText(r), again, error) && modesText(again) == modesText(r), "long form: print then parse round trip");
@@ -439,7 +439,7 @@ int main()
         parseModes("3840x2160:12:sdr:30::off,1920x1080:12:sdr:50", list, error);
         parseModes("3840x2160:12:sdr", edit, error);
         applyEdit(list, edit, false);
-        check(modesText(list) == "1920x1080:12:sdr:50::", "applyEdit: a disabled mode leaves with its fields");
+        check(modesText(list) == "1920x1080:12:sdr:50", "applyEdit: a disabled mode leaves with its fields");
     }
 
     std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "PASSED", g_failed);

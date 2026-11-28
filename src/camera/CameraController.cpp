@@ -12558,9 +12558,11 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
         followDriverCropSizes(out);
         return true;
     };
+    std::vector<ladder::Rung> carried = modeLadder_.rungs;   // saved rungs kept as they are: not checked against this sensor
     if (rungs) {
         if (!parseList(*rungs, draft.rungs))
             return false;
+        carried.clear();
         // The WebUI sends the steps it shows: this sensor's modes of the running frame shape (candidatesLocked).
         // Saved modes of another shape or another sensor are not in that list; they stay as saved, after it, so a
         // reorder or a menu edit in 16:9 does not drop the 4:3 modes.
@@ -12573,8 +12575,10 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
                                           [&saved](const ladder::Rung &r) { return ladder::sameMode(r, saved); });
             const bool shown = aspect > 0.0 && saved.height > 0 && i < savedStates.size() && savedStates[i].valid &&
                 std::abs(double(saved.width) / saved.height / aspect - 1.0) <= 0.02;
-            if (!sent && !shown)
+            if (!sent && !shown) {
                 draft.rungs.push_back(saved);
+                carried.push_back(saved);
+            }
         }
         listGiven = true;
     }
@@ -12616,10 +12620,10 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
         }
     }
     std::vector<std::string> errors, warnings;
-    // A list sent as text is all new: a mode this sensor lacks is an error. Otherwise the saved rungs of another
-    // sensor are carried along, and only a newly enabled mode can be an error.
-    ladder::validateModes(draft, ladderStatesLocked(draft, settings_), errors, warnings,
-                          rungs ? std::vector<ladder::Rung>() : modeLadder_.rungs);
+    // A mode sent in the list that this sensor lacks is an error. Saved rungs carried along (another frame shape or
+    // another sensor, kept after the sent list; or the whole saved list when none was sent) are not: only a sent or
+    // newly enabled mode can be an error.
+    ladder::validateModes(draft, ladderStatesLocked(draft, settings_), errors, warnings, carried);
     if (dryRun) {
         *json = modeLadderJsonLocked(draft, errors, warnings);
         return true;
