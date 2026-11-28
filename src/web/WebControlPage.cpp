@@ -9723,7 +9723,7 @@ std::string_view webControlPageHtml()
         text.appendChild(createDomElement("div", "ladder-row-meta", step.format_label + (ladderStepFormatSet(step) === "" ? " (Auto)" : "")));
       const cap = Number(step.cap) || 0;
       const from = Number(step.from) || 0;
-      text.appendChild(createDomElement("div", "ladder-row-range", step.never_used === true ? "Never used here"
+      text.appendChild(createDomElement("div", "ladder-row-range", step.never_used === true ? "Not reached: earlier steps cover its fps"
         : (from > 0 ? "Above " + from + " fps, up to " + cap + " fps" : "Up to " + cap + " fps")));
       text.appendChild(createDomElement("div", "ladder-row-meta", Number(step.fps30) > 0
         ? (Number(step.minutes) || 30) + "-minute limit " + Number(step.fps30) + " fps (" + step.basis + "), limited by " + step.wall + "."
@@ -9732,7 +9732,7 @@ std::string_view webControlPageHtml()
       // Measured for shorter takes than the target: say so (Core's minutes and target_minutes).
       const shortTake = ladderShortTake(step, state.ladderServer);
       if (shortTake) {
-        const chip = createDomElement("span", "ladder-chip", shortTake.minutes + " min only");
+        const chip = createDomElement("span", "ladder-chip", "Measured " + shortTake.minutes + " min");
         chip.title = "Measured for " + shortTake.minutes + "-minute takes; " + shortTake.target + " minutes not run";
         text.appendChild(chip);
       }
@@ -9763,8 +9763,8 @@ std::string_view webControlPageHtml()
       item.appendChild(controls);
       if (step.over_measured === true)
         item.appendChild(createDomElement("div", "ladder-row-warn",
-          (Number(step.up_to_suggested) > 0 ? "Above the measured " + Number(step.up_to_suggested) + " fps"
-            : "Measured to drop frames at every fps") + ": expect dropped frames."));
+          (Number(step.up_to_suggested) > 0 ? "Above the measured " + Number(step.up_to_suggested) + " fps."
+            : "Measured: drops frames at every fps tried.")));
       return item;
     }
 
