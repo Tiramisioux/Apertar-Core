@@ -12202,6 +12202,7 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
     }
     out.limitBy = cap.by;
     out.limitWhy = sustained::whyText(context, mode, cap, ceiling);
+    bool replaced = false;   // the ladder's sentence took the place of the mode's own (whyText)
     if (ladderActiveForLocked(out)) {   // Dynamic resolution chose this mode: say what held a better one back
         const std::vector<ladder::Candidate> candidates = candidatesLocked(modeLadder_, out);
         if (recording_ && cap.fps < out.fps - 0.0005) {   // a lever or the storage changed in this take, or the fps runs above the table
@@ -12229,6 +12230,12 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
         }
         if (ranked && cap.fps >= top - 0.0005 && out.fps >= cap.fps - 0.0005) {
             out.limitWhy = sustained::highestText(context, cap.fps, mode);
+            replaced = true;
+        } else if (ranked && best && best->cap < out.fps - 0.0005 && best->mode.upTo > 0.0) {
+            // The better step stopped at the operator's own Up to, not at the table.
+            out.limitWhy = "At " + sustained::wholeFps(out.fps) + " fps the camera records " + sustained::modeName(mode) + ": " +
+                           sustained::modeName(limitModeLocked(best->mode)) + " is set to run up to " + sustained::wholeFps(best->cap) + " fps.";
+            replaced = true;
         } else if (ranked && best && best->cap < out.fps - 0.0005) {
             ladder::Ladder single;
             single.rungs.push_back(best->mode);
@@ -12237,10 +12244,14 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
             const sustained::Cap bestCap = sustained::capFor(context, bestMode, ladderStatesLocked(single, out).front().modeCeiling,
                                                              bestCompression.c_str());
             out.limitWhy = sustained::steppedDownText(context, out.fps, mode, bestMode, bestCap);
+            replaced = true;
         }
     }
     if (cap.row.found && cap.fps > 0.0 && out.fps > cap.fps + 0.0005)   // information, not a limit: the fps is the operator's
         out.limitWhy += sustained::aboveMeasuredText(out.fps, cap.fps);
+    else if (replaced && cap.row.found && cap.fps <= 0.0 && cap.by != std::string("TDN"))   // a step's Up to runs a mode the table has at 0
+        out.limitWhy += " " + sustained::modeName(mode) + (cap.row.cell && cap.row.cell->log ? " + Log" : "") +
+                        " drops frames at every fps tried (" + sustained::labelName(cap.row.label) + "): dropped frames are likely.";
     if (out.dynresTdnRestore && ladderActiveForLocked(out))
         out.limitWhy += " Dynamic resolution turned preview temporal denoise off for this mode; it comes back on in a 2K mode.";
     if (ladderOverride_ && modeLadder_.enabled)
