@@ -1928,6 +1928,10 @@ std::string_view webControlPageHtml()
       overflow-wrap: anywhere;
     }
 
+    .ladder-lever-gain.ladder-lever-loss {
+      color: #fbbf24;
+    }
+
     .ladder-chip {
       display: inline-block;
       margin-top: 6px;
@@ -9308,7 +9312,7 @@ std::string_view webControlPageHtml()
         const to = caps ? Number(caps[lever.name]) : NaN;
         const now = Number(step.up_to_suggested);
         if (Number.isFinite(to) && Number.isFinite(now) && Math.abs(to - now) > 0.0005)
-          gains.push(nameOf(step) + ": " + now + " → " + to);
+          gains.push({ text: nameOf(step) + ": " + now + " → " + to, up: to > now });
       });
       return gains;
     }
@@ -9552,6 +9556,7 @@ std::string_view webControlPageHtml()
         : (from > 0 ? "Above " + from + " fps, up to " + cap + " fps" : "Up to " + cap + " fps")));
       text.appendChild(createDomElement("div", "ladder-row-meta", Number(step.fps30) > 0
         ? (Number(step.minutes) || 30) + "-minute limit " + Number(step.fps30) + " fps (" + step.basis + "), limited by " + step.wall + "."
+        : step.basis && step.basis !== "" ? "Drops frames at every fps tried (" + step.basis + ")."
         : "Not measured: the sensor's limit."));
       // Measured for shorter takes than the target: say so (Core's minutes and target_minutes).
       const shortTake = ladderShortTake(step, state.ladderServer);
@@ -9675,10 +9680,15 @@ std::string_view webControlPageHtml()
         const info = [lever.effect, lever.basis].filter((text) => typeof text === "string" && text !== "").join(" ");
         if (info)
           block.appendChild(createDomElement("div", "ladder-lever-info", info));
+        // A flip that raises a step's threshold is a gain (green); one that lowers it a loss (amber).
         const gains = ladderLeverGains(lever, steps, stepName);
-        if (gains.length > 0)
-          block.appendChild(createDomElement("div", "ladder-lever-gain",
-            (lever.on ? "Turning it off: " : "Turning it on: ") + gains.join("; ")));
+        const flip = lever.on ? "Turning it off: " : "Turning it on: ";
+        [true, false].forEach((up) => {
+          const items = gains.filter((gain) => gain.up === up).map((gain) => gain.text);
+          if (items.length > 0)
+            block.appendChild(createDomElement("div", up ? "ladder-lever-gain" : "ladder-lever-gain ladder-lever-loss",
+              flip + items.join("; ")));
+        });
         bar.appendChild(block);
       });
     }
