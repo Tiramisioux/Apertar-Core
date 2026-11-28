@@ -10652,8 +10652,8 @@ std::string_view webControlPageHtml()
     const imx585Families = [
       { key: "hd", label: "HD" },               // 1920 wide, 2x2 binned (1.6.0 called it Full HD; Patrik 2026-11-28: HD)
       { key: "4k", label: "4K" },
-      { key: "2k", label: "2K crop" },          // 2048 wide (and 1440x1080), 1x1
-      { key: "crop", label: "HD crop" },        // 1920 wide, 1x1
+      { key: "2k", label: "2K crop" },          // 2048 wide, 1x1
+      { key: "crop", label: "HD crop" },        // 1920 wide and 1440x1080, 1x1
     ];
     const imx585Ratios = [[1, "1:1"], [4 / 3, "1.33:1"], [1.378, "1.38:1"], [16 / 9, "16:9"], [1.85, "1.85:1"], [1.89, "1.89:1"],
       [1.9, "1.90:1"], [2, "2.00:1"], [2.2, "2.20:1"], [2.22, "2.22:1"], [2.35, "2.35:1"], [2.39, "2.39:1"], [2.4, "2.40:1"],
@@ -10705,7 +10705,7 @@ std::string_view webControlPageHtml()
         return "hd";
       if (row.width >= 3840 || row.height >= 2160)
         return "4k";
-      return row.width === 1920 ? "crop" : "2k";
+      return row.width === 1920 || row.width === 1440 ? "crop" : "2k";
     }
 
     function imx585FamilyRows(snapshot, classKey, familyKey) {
