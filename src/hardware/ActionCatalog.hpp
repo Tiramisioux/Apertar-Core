@@ -71,6 +71,7 @@ inline constexpr Spec kSpecs[] = {
     {"smpte", "Monitoring", "Color bars on / off", "smpte,smpte_bars,color_bars,colour_bars"},
     {"external_monitor", "Monitoring", "External monitor on / off", "external_monitor,external_monitoring,hdmi"},
     {"date_time_overlay", "Monitoring", "Date and time overlay on / off", "date_time,date_time_overlay"},
+    {"info_overlay", "Monitoring", "Info overlay on / off (external monitor)", "info_overlay,monitor_info,monitor_info_overlay,external_monitor_info_overlay"},
     {"audio_meter", "Monitoring", "Audio meter on / off", "audio_meter,vu_meter,vumeter"},
     {"preview_wipe_up", "Dual view", "Wipe up (+5, other camera shows over more of the picture)", "preview_wipe_up,wipe_up,wipe_next,wipe_plus,wipe+"},
     // Typed "wipe-" or "opacity-", normalizeToken reads it as "wipe_" / "opacity_".

@@ -11599,6 +11599,11 @@ void ApertarCoreApp::handleSingleHardwareInputAction(const std::string &action)
         toggleSharedUiBoolAction(action, "set_date_time_overlay_enabled", uiSettings.dateTimeOverlayEnabled);
         return;
     }
+    if (action == "info_overlay") {
+        // set_external_monitor_info_overlay takes enabled like the other toggles
+        toggleSharedUiBoolAction(action, "set_external_monitor_info_overlay", uiSettings.externalMonitorInfoOverlay == "On");
+        return;
+    }
     if (action == "audio_meter") {
         toggleSharedUiBoolAction(action, "set_audio_meter_enabled", uiSettings.audioMeterEnabled);
         return;
@@ -15404,13 +15409,18 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
     }
 
     if (command.name == "set_external_monitor_info_overlay") {
-        const auto value = command.string("value");
+        // value On|Off, or enabled true|false like the other on/off settings
+        std::optional<std::string> value = command.string("value");
+        if (!value) {
+            if (const auto enabled = command.string("enabled"))
+                value = (*enabled == "true" || *enabled == "1") ? "On" : "Off";
+        }
         if (!value)
-            return errorReply(command.id, "set_external_monitor_info_overlay requires value.");
+            return errorReply(command.id, "set_external_monitor_info_overlay takes value (On or Off) or enabled (true or false).");
 
         const std::string normalized = normalizeExternalMonitorInfoOverlayValue(*value);
         if (trimAscii(*value) != normalized)
-            return errorReply(command.id, "Unsupported external monitor info overlay value.");
+            return errorReply(command.id, "set_external_monitor_info_overlay takes value On or Off.");
         if (!updateSharedUiGeneralSettings({ { "externalMonitorInfoOverlay", normalized } }))
             return errorReply(command.id, "Could not update shared UI settings.");
         return okReply(command.id, "\"external_monitor_info_overlay\":\"" + escapeJson(normalized) + "\"");
