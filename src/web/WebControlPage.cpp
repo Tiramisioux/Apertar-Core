@@ -10650,7 +10650,7 @@ std::string_view webControlPageHtml()
     };
     // The resolution pills; each also has a Clear HDR version ("<key>-hdr") where the class has rows for it.
     const imx585Families = [
-      { key: "hd", label: "Full HD" },          // 1920 wide, 2x2 binned, as 1.6.0 names it
+      { key: "hd", label: "HD" },               // 1920 wide, 2x2 binned (1.6.0 called it Full HD; Patrik 2026-11-28: HD)
       { key: "4k", label: "4K" },
       { key: "2k", label: "2K crop" },          // 2048 wide (and 1440x1080), 1x1
       { key: "crop", label: "HD crop" },        // 1920 wide, 1x1
@@ -10658,9 +10658,9 @@ std::string_view webControlPageHtml()
     const imx585Ratios = [[1, "1:1"], [4 / 3, "1.33:1"], [1.378, "1.38:1"], [16 / 9, "16:9"], [1.85, "1.85:1"], [1.89, "1.89:1"],
       [1.9, "1.90:1"], [2, "2.00:1"], [2.2, "2.20:1"], [2.22, "2.22:1"], [2.35, "2.35:1"], [2.39, "2.39:1"], [2.4, "2.40:1"],
       [2.5, "2.50:1"], [2.55, "2.55:1"]];
-    const imx585LadderGroups = [["4k-hdr", "4K Clear HDR"], ["4k", "4K"], ["hd-hdr", "Full HD Clear HDR"],
-      ["hd", "Full HD"], ["2k-hdr", "2K crop Clear HDR"], ["2k", "2K crop"], ["crop-hdr", "HD crop Clear HDR"],
-      ["crop", "HD crop"]];
+    // Largest picture first: 4K, then the 2K crop, then the binned HD and the HD crop.
+    const imx585LadderGroups = [["4k-hdr", "4K Clear HDR"], ["4k", "4K"], ["2k-hdr", "2K crop Clear HDR"], ["2k", "2K crop"],
+      ["hd-hdr", "HD Clear HDR"], ["hd", "HD"], ["crop-hdr", "HD crop Clear HDR"], ["crop", "HD crop"]];
 
     function imx585Selected(snapshot) {
       return sensorNameLower(snapshot).indexOf("imx585") !== -1;
@@ -10854,7 +10854,7 @@ std::string_view webControlPageHtml()
       return imx585LadderFamily(mode).key + (mode.clear_hdr ? "-hdr" : "");
     }
 
-    // "4K Clear HDR 16-bit", "4K 2.39:1 12-bit", "Full HD 12-bit", "HD crop 2.00:1 12-bit".
+    // "4K Clear HDR 16-bit", "4K 2.39:1 12-bit", "HD 12-bit", "HD crop 2.00:1 12-bit".
     function imx585LadderModeName(mode) {
       const ratio = imx585RatioLabel(mode.width, mode.height);
       return imx585LadderFamily(mode).label + (mode.clear_hdr ? " Clear HDR " : " ") + (ratio === "16:9" ? "" : ratio + " ")
