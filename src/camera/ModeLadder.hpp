@@ -35,6 +35,16 @@ inline std::string effectiveCompression(const Rung &r)
     return !r.compression.empty() ? r.compression : (r.clearHdr ? "none" : "lossless_jpeg");
 }
 
+inline Rung modeRung(uint32_t width, uint32_t height, uint32_t bits, bool clearHdr)
+{
+    Rung r;
+    r.width = width;
+    r.height = height;
+    r.bits = bits;
+    r.clearHdr = clearHdr;
+    return r;
+}
+
 inline bool fieldsAuto(const Rung &r)
 {
     return r.upTo <= 0.0 && r.compressionSet.empty() && r.log < 0;

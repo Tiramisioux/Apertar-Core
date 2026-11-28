@@ -15760,8 +15760,10 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         return okReply(command.id, "\"mode_ladder\":" + camera_.modeLadderJson());
 
     if (command.name == "set_mode_ladder") {
-        // Dynamic resolution: any of modes (WIDTHxHEIGHT:BITS:hdr|sdr, comma-separated; "resolutions" is the old name),
-        // enable_mode or disable_mode (one mode), enabled (true|false), aspects (the WebUI's aspect filter, comma-separated: 16:9,2.39:1; "" = All; alone it is
+        // Dynamic resolution: any of modes (WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:COMPRESSION[:LOG]]], comma-separated; the
+        // last three fields are the operator's overrides, empty or auto = suggested; "resolutions" is the old name),
+        // order (auto: the table's order; manual: the order of modes), enable_mode or disable_mode (one mode, enabled
+        // with its fields on auto), enabled (true|false), aspects (the WebUI's aspect filter, comma-separated: 16:9,2.39:1; "" = All; alone it is
         // saved in a take too), tdn (keep, or off_in_4k: Dynamic resolution turns preview temporal denoise off for 4K
         // and crops and back on for 2K); dry_run=true only validates and returns the errors and warnings.
         const auto boolField = [&command](const char *name) -> std::optional<bool> {
@@ -15774,7 +15776,7 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         std::string json, error;
         const auto modes = command.string("modes") ? command.string("modes") : command.string("resolutions");
         if (!camera_.setModeLadder(modes, boolField("enabled"), command.string("enable_mode"), command.string("disable_mode"),
-                                   command.string("aspects"), command.string("tdn"), dryRun, &json, &error))
+                                   command.string("aspects"), command.string("tdn"), command.string("order"), dryRun, &json, &error))
             return errorReply(command.id, error);
         return okReply(command.id, "\"mode_ladder\":" + json + (dryRun ? "" : "," + settingsBody(camera_.settings())));
     }

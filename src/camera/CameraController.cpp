@@ -930,6 +930,8 @@ CaptureSettings loadPersistedCaptureSettings(std::map<RecordingFormat, CaptureSe
                 settings.dynresModes = value;
             else if (key == "dynres_aspects" || key == "mode_ladder_aspects")
                 settings.dynresAspects = value;
+            else if (key == "dynres_order")
+                settings.dynresOrder = value == "manual" ? "manual" : "auto";
             else if (key == "dynres_tdn")
                 settings.dynresTdnOff = value == "off_in_4k";
             else if (key == "dynres_tdn_restore")
@@ -1047,6 +1049,7 @@ void writeCaptureSettings(std::ostream &output, const CaptureSettings &settings,
     output << prefix << "dynres_enabled=" << s.dynresEnabled << '\n';
     output << prefix << "dynres_modes=" << s.dynresModes << '\n';
     output << prefix << "dynres_aspects=" << s.dynresAspects << '\n';
+    output << prefix << "dynres_order=" << (s.dynresOrder == "manual" ? "manual" : "auto") << '\n';
     output << prefix << "dynres_tdn=" << (s.dynresTdnOff ? "off_in_4k" : "keep") << '\n';
     output << prefix << "dynres_tdn_restore=" << s.dynresTdnRestore << '\n';
     output << prefix << "timecode_mode=" << toString(s.timecodeMode) << '\n';
@@ -11502,7 +11505,8 @@ CameraController::CameraController(EventCallback eventCallback, PreviewCallback 
           }, recordingDropWarning_, eventCallback_))
 {
     settings_ = loadPersistedCaptureSettings(formatSettings_, stillSettings_);
-    modeLadder_ = ladder::fromText(settings_.dynresEnabled, settings_.dynresModes, settings_.dynresAspects, settings_.dynresTdnOff);
+    modeLadder_ = ladder::fromText(settings_.dynresEnabled, settings_.dynresModes, settings_.dynresAspects, settings_.dynresTdnOff,
+                                     settings_.dynresOrder == "manual");
     if (unsupportedRecordingSettings(settings_))
         std::cerr << "ApertarCore: saved recording settings are unavailable on this board; selecting supported recording settings.\n";
     settings_ = supportedRecordingSettings(settings_);
@@ -11749,7 +11753,7 @@ bool CameraController::ladderStepInTake(double fps) const
     CaptureSettings probe = settings_;
     probe.fps = fps;
     const std::vector<ladder::Candidate> candidates = candidatesLocked(modeLadder_, probe);
-    const int index = ladder::chooseMode(candidates, fps);
+    const int index = ladder::chooseMode(candidates, fps, modeLadder_.manualOrder);
     if (index < 0)
         return false;
     const ladder::Rung &rung = candidates[static_cast<size_t>(index)].mode;
@@ -11784,8 +11788,8 @@ bool CameraController::applyFpsStepLocked(double effectiveFps, bool rampingTake,
     }
     next.fps = effectiveFps;
     if (rung) {   // T34: the FPS moved the camera to another rung; one reconfigure applies the whole mode
-        std::cerr << "ApertarCore mode ladder: " << ladder::label({rung->resolution.width, rung->resolution.height,
-                                                                    rung->rawBitDepth, rung->clearHdr, ""})
+        std::cerr << "ApertarCore mode ladder: " << ladder::label(ladder::modeRung(rung->resolution.width, rung->resolution.height,
+                                                                                     rung->rawBitDepth, rung->clearHdr))
                   << " at " << effectiveFps << " fps\n";
         next.resolution = rung->resolution;
         next.rawBitDepth = rung->rawBitDepth;
@@ -11793,6 +11797,7 @@ bool CameraController::applyFpsStepLocked(double effectiveFps, bool rampingTake,
         next.recordingFormat = rung->recordingFormat;   // the resolution's own compression (applyRungFormat)
         next.cdngCompression = rung->cdngCompression;
         next.lossyDngRatio = rung->lossyDngRatio;
+        next.cdngLog = rung->cdngLog;                   // the step's own Log, else the camera's (ladderRewriteLocked)
         next.previewTdn = rung->previewTdn;             // the TDN option's choice for the mode
         next.dynresTdnRestore = rung->dynresTdnRestore;
     }
@@ -11926,7 +11931,18 @@ sustained::Context CameraController::limitContextLocked(const CaptureSettings &s
     return context;
 }
 
-// The modes Dynamic resolution may use: the enabled list, or while it is empty every full-frame mode of the sensor\n// (the IMX477: its 2K modes).
+// The context of one step: the camera's, with the step's own Log when it sets one and the format can carry Log.
+sustained::Context CameraController::stepContextLocked(const sustained::Context &context, const ladder::Rung &rung,
+                                                        const CaptureSettings &settings) const
+{
+    sustained::Context out = context;
+    if (rung.log >= 0 && cdngLogAvailable(settings.recordingFormat))
+        out.log = rung.log != 0;
+    return out;
+}
+
+// The modes Dynamic resolution may use: the enabled list, or while it is empty every full-frame mode of the sensor
+// (the IMX477: its 2K modes).
 std::vector<ladder::Rung> CameraController::enabledModesLocked(const ladder::Ladder &list) const
 {
     // Saved rungs this sensor lacks belong to another sensor: skipped here (they stay in the saved text); with no
@@ -11996,17 +12012,20 @@ std::vector<ladder::Candidate> CameraController::candidatesLocked(const ladder::
         if (aspect > 0.0 && std::abs(double(rung.width) / rung.height / aspect - 1.0) > 0.02)
             continue;
         const sustained::Mode mode = limitModeLocked(rung);
-        const sustained::Limit row = sustained::limitFor(context, mode);
+        const sustained::Context stepContext = stepContextLocked(context, rung, base);   // the step's own Log
+        const sustained::Limit row = sustained::limitFor(stepContext, mode);
         ladder::Candidate c;
         c.mode = rung;
         c.mode.compression = !recordingCapabilities().rawCompression ? "none" : row.found ? row.compression : "";   // no lossless on this board
+        if (!recordingCapabilities().rawCompression)
+            c.mode.compressionSet.clear();
         ladder::Ladder single;
         single.rungs.push_back(c.mode);
-        const ladder::RungState state = ladderStatesLocked(single, base).front();
+        const ladder::RungState state = ladderStatesLocked(single, base).front();   // the ceiling in the step's compression
         c.usable = state.usable;
         c.crop = window(rung) < full;
-        if (state.usable)
-            c.cap = sustained::capFor(context, mode, state.modeCeiling).fps;
+        const double table = state.usable ? sustained::capFor(stepContext, mode, state.modeCeiling).fps : 0.0;
+        c.cap = ladder::stepCap(rung, state.usable, state.modeCeiling, table);   // the operator's UPTO, else the table
         out.push_back(c);
     }
     return out;
@@ -12016,7 +12035,7 @@ std::vector<ladder::Candidate> CameraController::candidatesLocked(const ladder::
 bool CameraController::ladderActiveForLocked(const CaptureSettings &base) const
 {
     return modeLadder_.enabled && !ladderOverride_ && !base.photoModeEnabled && !isProcessedVideoFormat(base.recordingFormat) &&
-           ladder::chooseMode(candidatesLocked(modeLadder_, base), 0.0) >= 0;
+           ladder::chooseMode(candidatesLocked(modeLadder_, base), 0.0, modeLadder_.manualOrder) >= 0;
 }
 
 // Puts the mode for next's FPS into next, before the caller's one apply: the first of the table's order that
@@ -12026,7 +12045,7 @@ bool CameraController::ladderRewriteLocked(CaptureSettings &next) const
     if (recording_ || !ladderActiveForLocked(next))
         return false;
     const std::vector<ladder::Candidate> candidates = candidatesLocked(modeLadder_, next);
-    const int index = ladder::chooseMode(candidates, next.fps);
+    const int index = ladder::chooseMode(candidates, next.fps, modeLadder_.manualOrder);
     if (index < 0)
         return false;
     const ladder::Candidate &pick = candidates[static_cast<size_t>(index)];
@@ -12042,6 +12061,12 @@ bool CameraController::ladderRewriteLocked(CaptureSettings &next) const
     next.rawBitDepth = rung.bits;
     next.clearHdr = rung.clearHdr;
     applyRungFormat(next, rung);
+    // The step's own Log (only where the format can carry it); auto leaves the camera's.
+    if (rung.log >= 0 && cdngLogAvailable(next.recordingFormat)) {
+        const CdngLog log = rung.log ? CdngLog::Auto : CdngLog::Off;
+        changed = changed || next.cdngLog != log;
+        next.cdngLog = log;
+    }
     next.fps = std::min(next.fps, pick.cap);
     return changed;
 }
@@ -12056,10 +12081,11 @@ bool CameraController::ladderReapplyLocked()
     CaptureSettings next = settings_;
     const bool modeChanged = ladderRewriteLocked(next);
     if (!modeChanged && next.recordingFormat == settings_.recordingFormat && next.cdngCompression == settings_.cdngCompression &&
-        next.lossyDngRatio == settings_.lossyDngRatio && std::abs(next.fps - settings_.fps) < 0.0001)
+        next.lossyDngRatio == settings_.lossyDngRatio && next.cdngLog == settings_.cdngLog &&
+        std::abs(next.fps - settings_.fps) < 0.0001)
         return false;
-    std::cerr << "ApertarCore mode ladder: " << ladder::label({ next.resolution.width, next.resolution.height, next.rawBitDepth,
-                                                                next.clearHdr, "" })
+    std::cerr << "ApertarCore mode ladder: " << ladder::label(ladder::modeRung(next.resolution.width, next.resolution.height, next.rawBitDepth,
+                                                                         next.clearHdr))
               << " at " << next.fps << " fps, the limits changed\n";
     if (applySettingsLocked(next, modeChanged))
         return true;
@@ -12082,7 +12108,7 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
     if (covered)
         candidates = candidatesLocked(modeLadder_, out);
     out.ladderCount = static_cast<uint32_t>(covered ? candidates.size() : enabledModesLocked(modeLadder_).size());
-    out.ladderActive = modeLadder_.enabled && !ladderOverride_ && covered && ladder::chooseMode(candidates, 0.0) >= 0;
+    out.ladderActive = modeLadder_.enabled && !ladderOverride_ && covered && ladder::chooseMode(candidates, 0.0, modeLadder_.manualOrder) >= 0;
     const std::string base = !covered ? std::string()
         : std::to_string(out.resolution.width) + "\u00d7" + std::to_string(out.resolution.height) + " \u00b7 " +
           (out.clearHdr ? "Clear HDR " : "") + std::to_string(out.rawBitDepth) + "-bit";
@@ -12092,13 +12118,13 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
                              (modeLadder_.enabled ? (ladderOverride_ ? " (ladder overridden)" : "") : " (ladder off)");
         // A mode picked by hand: an FPS change between takes ends the override (setFps) and the ladder picks the mode
         // again, so the FPS choices reach the top of the ladder, not the ceiling of this mode (the encoder stopped at 30, not 33).
-        if (modeLadder_.enabled && ladderOverride_ && covered && !recording_ && ladder::chooseMode(candidates, 0.0) >= 0) {
+        if (modeLadder_.enabled && ladderOverride_ && covered && !recording_ && ladder::chooseMode(candidates, 0.0, modeLadder_.manualOrder) >= 0) {
             for (const ladder::Candidate &c : candidates)
                 out.fpsMax = std::max(out.fpsMax, c.cap);
         }
         return;
     }
-    const std::vector<size_t> order = ladder::tryOrder(candidates);
+    const std::vector<size_t> order = ladder::useOrder(candidates, modeLadder_.manualOrder);
     double top = 0.0;
     for (size_t k = 0; k < order.size(); ++k) {
         const ladder::Candidate &c = candidates[order[k]];
@@ -12154,7 +12180,7 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
     if (ladderActiveForLocked(out)) {   // Dynamic resolution chose this mode: say what held a better one back
         const std::vector<ladder::Candidate> candidates = candidatesLocked(modeLadder_, out);
         if (recording_ && cap.fps < out.fps - 0.0005) {   // a lever or the storage changed in this take
-            const int pick = ladder::chooseMode(candidates, out.fps);
+            const int pick = ladder::chooseMode(candidates, out.fps, modeLadder_.manualOrder);
             const ladder::Rung &next = pick >= 0 ? candidates[static_cast<size_t>(pick)].mode : rung;
             if (next.width != rung.width || next.height != rung.height || next.bits != rung.bits || next.clearHdr != rung.clearHdr)
                 out.limitWhy = "The limits changed: the camera switches to " + sustained::modeName(limitModeLocked(next)) +
@@ -12167,7 +12193,7 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
         const ladder::Candidate *best = nullptr;   // the mode ranked before this one that came closest
         double top = 0.0;
         bool ranked = false;
-        for (const size_t k : ladder::tryOrder(candidates)) {
+        for (const size_t k : ladder::useOrder(candidates, modeLadder_.manualOrder)) {
             const ladder::Candidate &c = candidates[k];
             if (!c.usable)
                 continue;
@@ -12203,6 +12229,7 @@ void CameraController::fillRungExtrasLocked(ladder::RungState &state, const ladd
         ladder::Ladder single;
         single.rungs.push_back(rung);
         single.rungs.back().compression = kinds[i];
+        single.rungs.back().compressionSet.clear();   // this asks for each compression in turn, whatever the operator set
         const bool lossy = i >= 2;
         const ladder::RungState probe = (lossy && rung.clearHdr) ? ladder::RungState{} : ladderStatesLocked(single, settings_).front();
         state.ceilingBy[i] = probe.usable ? probe.modeCeiling : 0.0;
@@ -12280,35 +12307,48 @@ std::vector<ladder::Rung> CameraController::poolModesLocked() const
 std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, const std::vector<std::string> &errors,
                                                    const std::vector<std::string> &warnings) const
 {
-    // The enabled modes in the order the table tries them, with the step each serves.
+    // The enabled modes in the order Dynamic resolution tries them (the table's, or the saved one), with the step each serves.
     const std::vector<ladder::Candidate> candidates = candidatesLocked(draft, settings_);
     const sustained::Context context = limitContextLocked(settings_);
     ladder::Ladder shown = draft;
     shown.rungs.clear();
     std::vector<ladder::RungState> states;
     std::vector<ladder::StepInfo> info;
+    std::vector<std::string> allWarnings = warnings;
     double reached = 0.0;                 // the highest cap of the steps before this one
     sustained::Mode reachedMode;
     sustained::Cap reachedCap;
     int running = -1;
-    for (const size_t index : ladder::tryOrder(candidates)) {
+    for (const size_t index : ladder::useOrder(candidates, draft.manualOrder)) {
         const ladder::Candidate &c = candidates[index];
         ladder::Ladder single;
         single.rungs.push_back(c.mode);
         ladder::RungState state = ladderStatesLocked(single, settings_).front();
         const sustained::Mode limitMode = limitModeLocked(c.mode);
-        const sustained::Cap cap = sustained::capFor(context, limitMode, state.modeCeiling);
+        const sustained::Context stepContext = stepContextLocked(context, c.mode, settings_);   // the step's own Log
+        const sustained::Cap cap = sustained::capFor(stepContext, limitMode, state.modeCeiling);
         ladder::StepInfo step;
         step.fps30 = cap.row.found ? cap.row.fps30 : 0.0;
         step.minutes = cap.row.found ? cap.row.minutes : 30;
         step.fpsShort = cap.row.found ? cap.row.fpsShort : 0.0;
         step.basis = cap.row.found ? sustained::labelName(cap.row.label) : "sensor";
         step.wall = cap.by;
+        step.upToSuggested = c.usable ? cap.fps : 0.0;
+        ladder::Rung table = c.mode;   // the table cell's compression, whatever the operator set
+        table.compressionSet.clear();
+        step.compressionSuggested = ladder::effectiveCompression(table);
+        step.logAvailable = cdngLogAvailable(settings_.recordingFormat);
+        step.logEffective = stepContext.log && step.logAvailable;
         step.neverUsed = !c.usable || c.cap <= 0.0 || c.cap <= reached + 0.0005;
-        step.why = c.usable ? sustained::whyText(context, limitMode, cap, state.modeCeiling)
+        step.why = c.usable ? sustained::whyText(stepContext, limitMode, cap, state.modeCeiling)
                             : sustained::modeName(limitMode) + " cannot run in this format; it is skipped.";
-        if (c.usable && c.cap > 0.0 && step.neverUsed)
-            step.why += sustained::neverUsedText(reachedMode, reachedCap);
+        sustained::Cap held = reachedCap;   // what the earlier step really serves: its UPTO may differ from the table
+        held.fps = reached;
+        if (c.usable && c.cap > 0.0 && step.neverUsed) {
+            step.why += sustained::neverUsedText(reachedMode, held);
+            if (draft.manualOrder)
+                allWarnings.push_back(ladder::label(c.mode) + " is never used." + sustained::neverUsedText(reachedMode, held));
+        }
         if (!step.neverUsed) {
             reached = c.cap;
             reachedMode = limitMode;
@@ -12333,7 +12373,7 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         fillRungExtrasLocked(poolState, rung);
         pool.push_back({ rung, poolState });
     }
-    return ladder::toJson(shown, states, running, info, pool, errors, warnings);
+    return ladder::toJson(shown, states, running, info, pool, errors, allWarnings);
 }
 
 std::string CameraController::modeLadderJson() const
@@ -12362,11 +12402,15 @@ void CameraController::setLadderContext(const sustained::Context &context)
 bool CameraController::setModeLadder(const std::optional<std::string> &rungs, std::optional<bool> enabled,
                                      const std::optional<std::string> &enableMode, const std::optional<std::string> &disableMode,
                                      const std::optional<std::string> &aspects, const std::optional<std::string> &tdn,
-                                     bool dryRun, std::string *json, std::string *error)
+                                     const std::optional<std::string> &order, bool dryRun, std::string *json, std::string *error)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (tdn && *tdn != "keep" && *tdn != "off_in_4k") {
         *error = "The TDN option must be keep or off_in_4k.";
+        return false;
+    }
+    if (order && *order != "auto" && *order != "manual") {
+        *error = "The order must be auto or manual.";
         return false;
     }
     std::vector<std::string> aspectList;
@@ -12379,7 +12423,7 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
     }
     // The aspect filter alone changes only what the WebUI lists, never the mode: no take refusal, no check
     // that could refuse it, no apply, no settings event. The reply shows the errors as get_mode_ladder does.
-    if (aspects && !rungs && !enabled && !enableMode && !disableMode && !tdn) {
+    if (aspects && !rungs && !enabled && !enableMode && !disableMode && !tdn && !order) {
         ladder::Ladder shown = modeLadder_;
         shown.aspects = aspectList;
         if (!dryRun && aspectList != modeLadder_.aspects) {
@@ -12440,6 +12484,15 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
         draft.tdnOff = *tdn == "off_in_4k";
     if (aspects)
         draft.aspects = aspectList;
+    if (order) {
+        draft.manualOrder = *order == "manual";
+        // A saved order needs a saved list: the default list becomes explicit beside any other sensor's modes.
+        if (draft.manualOrder && ladder::nativeRungs(draft, ladderStatesLocked(draft, settings_)).empty()) {
+            for (const ladder::Rung &rung : enabledModesLocked(draft))
+                draft.rungs.push_back(rung);
+            listGiven = true;
+        }
+    }
     std::vector<std::string> errors, warnings;
     // A list sent as text is all new: a mode this sensor lacks is an error. Otherwise the saved rungs of another
     // sensor are carried along, and only a newly enabled mode can be an error.
@@ -12466,6 +12519,7 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
         if (listGiven)
             target.dynresModes = ladder::modesText(draft.rungs);
         target.dynresAspects = ladder::aspectsText(draft.aspects);
+        target.dynresOrder = draft.manualOrder ? "manual" : "auto";
     };
     // Switching the ladder on (or changing it) may put the camera in another rung: one apply.
     CaptureSettings next = settings_;
@@ -12503,7 +12557,7 @@ bool CameraController::applyLadderToPreset(CaptureSettings &settings, bool names
         return true;
     }
     const auto text = [](const CaptureSettings &s) {
-        return ladder::label({ s.resolution.width, s.resolution.height, s.rawBitDepth, s.clearHdr, "" });
+        return ladder::label(ladder::modeRung(s.resolution.width, s.resolution.height, s.rawBitDepth, s.clearHdr));
     };
     if (wanted.resolution.width == settings.resolution.width && wanted.resolution.height == settings.resolution.height &&
         wanted.rawBitDepth == settings.rawBitDepth && wanted.clearHdr == settings.clearHdr) {
@@ -12747,6 +12801,7 @@ bool CameraController::setRecordingFormat(RecordingFormat format)
             const bool dynresEnabled = next.dynresEnabled;   // one Dynamic resolution for the camera
             const std::string dynresModes = next.dynresModes;
             const std::string dynresAspects = next.dynresAspects;
+            const std::string dynresOrder = next.dynresOrder;
             const bool dynresTdnOff = next.dynresTdnOff;
             const bool dynresTdnRestore = next.dynresTdnRestore;
             next = saved->second;
@@ -12767,6 +12822,7 @@ bool CameraController::setRecordingFormat(RecordingFormat format)
             next.dynresEnabled = dynresEnabled;
             next.dynresModes = dynresModes;
             next.dynresAspects = dynresAspects;
+            next.dynresOrder = dynresOrder;
             next.dynresTdnOff = dynresTdnOff;
             next.dynresTdnRestore = dynresTdnRestore;
             if (format == RecordingFormat::Cdng)
@@ -12832,6 +12888,7 @@ bool CameraController::setCdngLog(CdngLog log)
     CaptureSettings next = settings_;
     next.cdngLog = log;
     const bool ladderChange = ladderRewriteLocked(next);   // Log shifts the table's numbers
+    next.cdngLog = log;   // the operator's switch wins over a step's own Log until the next step is applied
     const bool ok = applySettingsLocked(next, ladderChange);
     emitLogAppliedIfChangedLocked();
     return ok;
@@ -14179,6 +14236,7 @@ bool CameraController::applyCapturePreset(const CaptureSettings &requested, cons
     next.dynresEnabled = settings_.dynresEnabled;
     next.dynresModes = settings_.dynresModes;
     next.dynresAspects = settings_.dynresAspects;
+    next.dynresOrder = settings_.dynresOrder;
     next.dynresTdnOff = settings_.dynresTdnOff;
     next.dynresTdnRestore = next.dynresTdnRestore || settings_.dynresTdnRestore;   // the preset's own rewrite may have turned TDN off
     const CaptureSettings previous = settings_;
