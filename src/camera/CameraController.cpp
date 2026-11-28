@@ -12486,7 +12486,9 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         single.rungs.push_back(rung);
         ladder::RungState poolState = ladderStatesLocked(single, settings_).front();
         fillRungExtrasLocked(poolState, rung);
-        ladder::PoolEntry entry{ rung, poolState };
+        ladder::PoolEntry entry;
+        entry.mode = rung;
+        entry.state = poolState;
         if (poolState.usable && context.board == sustained::Board::Pi5) {   // the table's estimate on this storage
             const std::string compression = ladder::effectiveCompression(rung);
             const sustained::Cap cap = sustained::capFor(stepContextLocked(context, rung, settings_), limitModeLocked(rung),
