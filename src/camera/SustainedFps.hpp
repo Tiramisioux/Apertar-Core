@@ -466,7 +466,7 @@ inline std::string highestText(const Context &context, double fps, const Mode &c
 // A step that no fps reaches: an earlier mode of the order already holds as much.
 inline std::string neverUsedText(const Mode &earlier, const Cap &earlierCap)
 {
-    return " Never used here: " + modeName(earlier) + " already holds " + wholeFps(earlierCap.fps) + " fps.";
+    return " Earlier in the order, " + modeName(earlier) + " already holds " + wholeFps(earlierCap.fps) + " fps.";
 }
 
 } // namespace apertar::sustained

@@ -342,7 +342,7 @@ int main()
         check(stepped(board, 25.0, k2kHdr16, k4kHdr16, 30.0) == "Limits are not measured on this Raspberry Pi.", "stepped down: another board");
         check(highestText(nvme(), 60.0, k2kSdr12) == "60 fps is the most the enabled resolutions hold here (HD SDR 12-bit).",
               "highest: the most the enabled modes hold");
-        check(neverUsedText(k4kHdr16, capFor(nvme(), k4kHdr16, 30.0)) == " Never used here: 4K Clear HDR 16-bit already holds 23 fps.",
+        check(neverUsedText(k4kHdr16, capFor(nvme(), k4kHdr16, 30.0)) == " Earlier in the order, 4K Clear HDR 16-bit already holds 23 fps.",
               "never used: the earlier mode and its cap");
     }
 
