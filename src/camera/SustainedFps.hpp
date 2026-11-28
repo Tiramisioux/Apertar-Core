@@ -278,9 +278,7 @@ inline Cap capFor(const Context &context, const Mode &mode, double sensorCeiling
     if (cap.row.found) {
         double limit = cap.row.fps30;
         if (cap.row.group == Group::BackEnd) {
-            // Patrik (2026-11-28): the Log row keeps its measured 25 with phase lock on (25 fps Clear HDR 16-bit + Log
-            // is the camera's working mode); the 1 fps phase-lock cost is not measured on that row.
-            if (context.lock && !(cap.row.cell && cap.row.cell->log)) {
+            if (context.lock) {
                 limit -= 1.0;
                 cap.lever = "phase lock";
             }
