@@ -485,11 +485,11 @@ inline void validateModes(const Ladder &l, const std::vector<RungState> &s,
             else
                 errors.push_back(label(l.rungs[i]) + " is not a mode of this sensor.");
         } else if (!s[i].usable)
-            warnings.push_back(label(l.rungs[i]) + " cannot run in this format; it is skipped.");
+            warnings.push_back(label(l.rungs[i]) + " is skipped in this format.");
     }
     if (foreign)
         warnings.push_back(std::to_string(foreign) + (foreign == 1 ? " saved mode belongs" : " saved modes belong") +
-                           " to another sensor; kept, not used on this one.");
+                           " to another sensor; kept for it and skipped on this one.");
 }
 
 // The ladder from the text of its settings (camera_settings.conf keys): the switch, the enabled modes and the

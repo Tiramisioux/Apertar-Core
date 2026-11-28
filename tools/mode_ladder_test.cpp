@@ -198,14 +198,14 @@ int main()
             const auto pick = [&](double fps) { const int i = chooseMode(candidates, fps); return i < 0 ? std::string("none") : label(candidates[static_cast<size_t>(i)].mode); };
             if (kind == Kind::Nvme) {
                 check(pick(23) == "4K Clear HDR 16-bit" && pick(24) == "1920x1080 Clear HDR 16-bit" && pick(30) == "1920x1080 Clear HDR 16-bit",
-                      "table C NVMe: up to 23 fps 4K Clear HDR 16-bit, 24 to 30 the 2K one");
+                      "table C NVMe: up to 23 fps 4K Clear HDR 16-bit, 24 to 30 the HD one");
                 check(pick(33) == "4K SDR 12-bit" && pick(34) == "1920x1080 SDR 12-bit" && pick(60) == "1920x1080 SDR 12-bit",
-                      "table C NVMe: 33 fps 4K SDR 12-bit, 34 to 60 2K SDR 12-bit");
+                      "table C NVMe: 33 fps 4K SDR 12-bit, 34 to 60 HD SDR 12-bit");
                 check(pick(80) == "1920x1080 SDR 12-bit", "table C NVMe: above 60 nothing holds it, the highest cap is used");
             } else {
                 check(pick(9) == "4K Clear HDR 16-bit" && pick(25) == "1920x1080 Clear HDR 16-bit" && pick(26) == "1920x1080 SDR 12-bit" &&
                           pick(33) == "1920x1080 SDR 12-bit" && pick(60) == "1920x1080 SDR 12-bit",
-                      "table C USB SSD: 9 fps 4K Clear HDR 16-bit, 25 the 2K one, 26 to 33 2K SDR 12-bit, above that clamped");
+                      "table C USB SSD: 9 fps 4K Clear HDR 16-bit, 25 the HD one, 26 to 33 HD SDR 12-bit, above that clamped");
             }
         }
         std::vector<Candidate> order(3);
@@ -228,7 +228,7 @@ int main()
     // ---- a list saved on another sensor: skipped, kept, never an error unless newly sent ----
     {
         const auto mk = [](unsigned w, unsigned h, unsigned bits, bool hdr) { Rung r; r.width = w; r.height = h; r.bits = bits; r.clearHdr = hdr; return r; };
-        // The IMX585 list on an IMX477: only the 2K 12-bit SDR rung is a mode of this sensor.
+        // The IMX585 list on an IMX477: only the HD 12-bit SDR rung is a mode of this sensor.
         const Ladder saved = fromText(true, "3840x2160:16:hdr,3840x2160:12:hdr,3840x2160:12:sdr,1920x1080:12:sdr,1920x1080:10:sdr", "");
         const auto states = [](const Ladder &l, const std::vector<Rung> &own) {
             std::vector<RungState> s;
@@ -286,9 +286,9 @@ int main()
         check(same(tdnForMode(true, true, true, false), false, true), "tdn option: 4K with TDN on turns it off and remembers");
         check(same(tdnForMode(true, true, false, false), false, false), "tdn option: 4K with TDN already off changes nothing, nothing to restore");
         check(same(tdnForMode(true, true, false, true), false, true), "tdn option: 4K again keeps the memory");
-        check(same(tdnForMode(true, false, false, true), true, false), "tdn option: 2K after our turn-off turns TDN back on");
-        check(same(tdnForMode(true, false, false, false), false, false), "tdn option: 2K with TDN off by the operator stays off");
-        check(same(tdnForMode(true, false, true, false), true, false), "tdn option: 2K with TDN on changes nothing");
+        check(same(tdnForMode(true, false, false, true), true, false), "tdn option: HD after our turn-off turns TDN back on");
+        check(same(tdnForMode(true, false, false, false), false, false), "tdn option: HD with TDN off by the operator stays off");
+        check(same(tdnForMode(true, false, true, false), true, false), "tdn option: HD with TDN on changes nothing");
         check(same(tdnForMode(false, true, true, false), true, false) && same(tdnForMode(false, false, false, true), false, true),
               "keep: TDN is never touched");
         Ladder l = fromText(true, kModes, "", true);
@@ -358,7 +358,7 @@ int main()
         check(c[0].cap == 25 && chooseMode(c, 25) == 0 && chooseMode(c, 30) == 1, "chooseMode: UPTO 25 on a step the table gives 0 serves 25");
         c = { cand(1920, 1080, 12, false, 0, 60), cand(3840, 2160, 16, true, 25, 40) };
         check(chooseMode(c, 24) == 1, "chooseMode: auto order tries Clear HDR first");
-        check(chooseMode(c, 24, true) == 0, "chooseMode: manual order tries the saved order, the 2K step first");
+        check(chooseMode(c, 24, true) == 0, "chooseMode: manual order tries the saved order, the HD step first");
         check(useOrder(c, true) == std::vector<size_t>({ 0, 1 }) && useOrder(c, false) == std::vector<size_t>({ 1, 0 }),
               "useOrder: manual = saved, auto = tryOrder");
 

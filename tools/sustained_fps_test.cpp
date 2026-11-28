@@ -54,12 +54,12 @@ int main()
     struct Row { const char *name; Mode mode; bool log; double nvme, nvmeCap, t7, t7Cap; };
     const Row rows[] = {
         { "4K Clear HDR 16-bit", k4kHdr16, false, 23, 23, 9, 9 },
-        { "2K Clear HDR 16-bit", k2kHdr16, false, 30, 30, 27, 25 },
+        { "HD Clear HDR 16-bit", k2kHdr16, false, 30, 30, 27, 25 },
         { "4K Clear HDR 12-bit", k4kHdr12, false, 24, 24, 12, 12 },
         { "4K SDR 12-bit", k4kSdr12, false, 40, 33, 18, 18 },
-        { "2K SDR 12-bit", k2kSdr12, false, 60, 60, 48, 33 },
+        { "HD SDR 12-bit", k2kSdr12, false, 60, 60, 48, 33 },
         { "4K SDR 10-bit", k4kSdr10, false, 44, 33, 20, 20 },
-        { "2K SDR 10-bit", k2kSdr10, false, 60, 60, 48, 33 },
+        { "HD SDR 10-bit", k2kSdr10, false, 60, 60, 48, 33 },
         { "4K Clear HDR 16-bit + Log", k4kHdr16, true, 25, 25, 8, 8 },
         { "2880x2160 SDR 12-bit", kCrop2880, false, 60, 60, 24, 24 },
     };
@@ -87,10 +87,10 @@ int main()
               "NVMe 4K SDR 12-bit: the suggestion is lossless, measured for 15 minutes (no 25-minute take held), encoder");
         check(limitFor(nvme(), k2kSdr12).label == Label::Measured && limitFor(nvme(), k2kSdr12).minutes == 1 &&
                   limitFor(nvme(), k2kSdr12).group == Group::Sensor,
-              "NVMe 2K SDR 12-bit: measured for 1 minute, sensor wall");
+              "NVMe HD SDR 12-bit: measured for 1 minute, sensor wall");
         const Limit t7hdr = limitFor(t7(), k2kHdr16);
         check(t7hdr.label == Label::Measured && t7hdr.group == Group::Drive && !std::strcmp(t7hdr.compression, "lossless_jpeg"),
-              "USB SSD 2K Clear HDR 16-bit: measured, drive, lossless");
+              "USB SSD HD Clear HDR 16-bit: measured, drive, lossless");
         bool everyCellHasSource = true, everyFpsPositive = true;
         for (const Cell &cell : kCells) {
             everyCellHasSource = everyCellHasSource && cell.source && *cell.source;
@@ -119,9 +119,9 @@ int main()
         const Limit small = limitFor(nvme(), Mode{ 1920, 1016, true, 16, false });
         check(small.found && !small.exact && same(small.fps30, 30.0) && small.cell && small.cell->width == 1920 &&
                   small.label == Label::Derived,
-              "1920x1016 Clear HDR 16-bit takes the 2K cell, not the 4K one: nearest larger, derived at best");
+              "1920x1016 Clear HDR 16-bit takes the HD cell, not the 4K one: nearest larger, derived at best");
         const Limit hdr12 = limitFor(nvme(), Mode{ 1920, 1080, true, 12, false });
-        check(hdr12.found && same(hdr12.fps30, 24.0), "Clear HDR 12-bit 2K has no cell: the 4K one (24 fps) stands in");
+        check(hdr12.found && same(hdr12.fps30, 24.0), "Clear HDR 12-bit HD has no cell: the 4K one (24 fps) stands in");
         const Limit rate = limitFor(nvme(), Mode{ 3840, 1744, false, 12, false });
         check(rate.found && rate.pixelRate && !rate.exact && same(rate.fps30, 330.0e6 / (3840.0 * 1744.0)) &&
                   rate.label == Label::Derived && rate.group == Group::Encoder && !std::strcmp(rate.compression, "lossless_jpeg"),
@@ -170,7 +170,7 @@ int main()
         c.log = true;
         check(same(limitFor(c, k4kHdr16).fps30, 25.0) && limitFor(c, k4kHdr16).cell->log, "Log on: 4K Clear HDR 16-bit takes the Log row");
         check(same(limitFor(c, k2kHdr16).fps30, 30.0) && same(limitFor(c, k2kSdr12).fps30, 60.0),
-              "Log on: no effect at 2K");
+              "Log on: no effect at HD");
         check(limitFor(c, k4kSdr12).cell->log && same(capFor(c, k4kSdr12, 60.0).fps, 0.0) && same(capFor(c, k4kSdr10, 60.0).fps, 0.0),
               "Log on: 4K SDR takes its Log row, not used (dropped at every fps tried)");
         c.lock = true;
@@ -192,7 +192,7 @@ int main()
               "TDN on: an unbinned 4K mode is not used (step 0, by TDN)");
         check(same(capFor(t, Mode{ 3840, 1744, false, 12, false }, 60.0).fps, 0.0), "TDN on: a crop is not used either");
         check(same(capFor(t, k2kSdr12, 60.0).fps, 60.0) && same(capFor(t, k2kHdr16, 30.0).fps, 30.0),
-              "TDN on: a binned 2K mode is not affected");
+              "TDN on: a binned HD mode is not affected");
     }
 
     // ---- the flat folder (split off) ----
@@ -207,7 +207,7 @@ int main()
         c.fatLike = true;
         const Cap flat = capFor(c, k2kSdr12, 60.0);
         check(same(flat.fps, 33.0) && !std::strcmp(flat.lever, "split"),
-              "split off on exFAT: 2K SDR 12-bit (60) is held at the flat-folder limit (35), step 33");
+              "split off on exFAT: HD SDR 12-bit (60) is held at the flat-folder limit (35), step 33");
         check(same(capFor(c, k4kHdr16, 30.0).fps, 23.0) && !*capFor(c, k4kHdr16, 30.0).lever,
               "split off: a mode already under 32 fps is left alone");
         c.fatLike = false;
@@ -227,8 +227,8 @@ int main()
         sdrLog.log = true;
         check(why(sdrLog, k4kSdr12, 60.0) == "4K SDR 12-bit + Log drops frames at every fps tried on this NVMe card (measured).",
               "why: 4K SDR + Log is not used");
-        check(why(t7(), k2kSdr12, 60.0) == "2K SDR 12-bit holds 33 fps for 30-minute takes on this USB SSD (measured).",
-              "why: 2K SDR 12-bit on the USB SSD holds 33 fps, measured, no short-take sentence");
+        check(why(t7(), k2kSdr12, 60.0) == "HD SDR 12-bit holds 33 fps for 30-minute takes on this USB SSD (measured).",
+              "why: HD SDR 12-bit on the USB SSD holds 33 fps, measured, no short-take sentence");
         Context lock = nvme();
         lock.log = lock.lock = true;
         check(why(lock, k4kHdr16, 30.0) == "4K Clear HDR 16-bit + Log holds 24 fps for 30-minute takes on this NVMe card (measured). "
@@ -242,7 +242,7 @@ int main()
         Context flat = nvme();
         flat.splitOn = false;
         flat.fatLike = true;
-        check(why(flat, k2kSdr12, 60.0) == "2K SDR 12-bit holds 33 fps for 1-minute takes on this NVMe card (measured). 25 minutes not run. "
+        check(why(flat, k2kSdr12, 60.0) == "HD SDR 12-bit holds 33 fps for 1-minute takes on this NVMe card (measured). 25 minutes not run. "
                                            "Split long takes is off: takes over 25 minutes slow down above 35 fps. Turn it on.",
               "why: split off on exFAT");
         Context unknown = nvme();
@@ -259,11 +259,11 @@ int main()
         check(why(board, k4kHdr16, 30.0) == "Limits are not measured on this Raspberry Pi.", "why: another board");
         Context full = nvme();
         full.fillFraction = 0.96;
-        check(why(full, k2kHdr16, 30.0) == "2K Clear HDR 16-bit holds 30 fps for 1-minute takes on this NVMe card (measured). 25 minutes not run. "
+        check(why(full, k2kHdr16, 30.0) == "HD Clear HDR 16-bit holds 30 fps for 1-minute takes on this NVMe card (measured). 25 minutes not run. "
                                            "The card is over 94 percent full: it stalled near 96 percent in 4K Clear HDR 16-bit takes.",
               "why: a nearly full NVMe card");
         check(modeName(Mode{ 2880, 2160, false, 12, false }) == "2880x2160 SDR 12-bit" && Context{} == Context{},
-              "modeName: sizes other than 4K and 2K are written out; a Context compares by value");
+              "modeName: sizes other than 4K and HD are written out; a Context compares by value");
     }
 
     // ---- the write speed test only lowers a drive-limited cell ----
@@ -286,7 +286,7 @@ int main()
         Context sd = t7();
         sd.storageMeasured = false;
         sd.speedMBps = 40.0;
-        check(same(capFor(sd, k2kSdr12, 60.0).fps, 13.0), "speed test: an SD card at 40 MB/s on the USB SSD column: 2K SDR 12-bit 48 fps becomes 13.7, below 25 the whole number");
+        check(same(capFor(sd, k2kSdr12, 60.0).fps, 13.0), "speed test: an SD card at 40 MB/s on the USB SSD column: HD SDR 12-bit 48 fps becomes 13.7, below 25 the whole number");
         const auto why = [](const Context &ctx, const Mode &m, double ceiling) { return whyText(ctx, m, capFor(ctx, m, ceiling), ceiling); };
         check(why(t7(), k4kSdr12, 60.0).find("write speed test") == std::string::npos, "why: no test, no sentence");
         Context slowCtx = t7();
@@ -294,13 +294,13 @@ int main()
         Context stepCtx = t7();
         stepCtx.speedMBps = 80.0;
         check(steppedDownText(stepCtx, 20.0, k2kSdr12, k2kHdr16, capFor(stepCtx, k2kHdr16, 30.0)) ==
-                  "This USB SSD writes about 80 MB/s: 2K Clear HDR 16-bit holds 15 fps (measured). At 20 fps the camera records 2K SDR 12-bit.",
+                  "This USB SSD writes about 80 MB/s: HD Clear HDR 16-bit holds 15 fps (measured). At 20 fps the camera records HD SDR 12-bit.",
               "stepped down: a measured drive speed replaces the T7's 105 MB/s");
         Context sdStep = t7();
         sdStep.storageMeasured = false;
         sdStep.speedMBps = 80.0;
         check(steppedDownText(sdStep, 20.0, k2kSdr12, k2kHdr16, capFor(sdStep, k2kHdr16, 30.0)) ==
-                  "At 20 fps the camera records 2K SDR 12-bit: 2K Clear HDR 16-bit holds 15 fps (unconfirmed). "
+                  "At 20 fps the camera records HD SDR 12-bit: HD Clear HDR 16-bit holds 15 fps (unconfirmed). "
                   "The write speed test measured 80 MB/s on this card. Storage type not measured: limits are the USB SSD's. Run the speed test.",
               "stepped down: the speed test is named when it lowered the better mode of an unmeasured drive");
         check(why(slowCtx, k4kSdr12, 60.0) == "4K SDR 12-bit holds 10 fps for 25-minute takes on this USB SSD (derived). "
@@ -314,35 +314,35 @@ int main()
             return steppedDownText(c, fps, chosen, best, capFor(c, best, bestCeiling));
         };
         check(stepped(nvme(), 30.0, k2kHdr16, k4kHdr16, 30.0) ==
-                  "At 30 fps the camera records 2K Clear HDR 16-bit: 4K Clear HDR 16-bit holds 23 fps for 15 minutes on this NVMe card (measured). 25 minutes not run.",
-              "stepped down: 4K Clear HDR 16-bit holds 23, so 2K Clear HDR 16-bit at 30");
+                  "At 30 fps the camera records HD Clear HDR 16-bit: 4K Clear HDR 16-bit holds 23 fps for 15 minutes on this NVMe card (measured). 25 minutes not run.",
+              "stepped down: 4K Clear HDR 16-bit holds 23, so HD Clear HDR 16-bit at 30");
         check(stepped(nvme(), 33.0, k4kSdr12, k2kHdr16, 30.0) ==
-                  "At 33 fps the camera records 4K SDR 12-bit: 2K Clear HDR 16-bit holds 30 fps (measured).",
+                  "At 33 fps the camera records 4K SDR 12-bit: HD Clear HDR 16-bit holds 30 fps (measured).",
               "stepped down: giving up Clear HDR names the last Clear HDR mode, no storage clause");
         check(stepped(t7(), 25.0, k2kHdr16, k4kSdr12, 60.0) ==
-                  "This USB SSD writes about 105 MB/s: 4K SDR 12-bit holds 18 fps (derived). At 25 fps the camera records 2K Clear HDR 16-bit.",
+                  "This USB SSD writes about 105 MB/s: 4K SDR 12-bit holds 18 fps (derived). At 25 fps the camera records HD Clear HDR 16-bit.",
               "stepped down: a drive-limited mode names the drive");
         Context unknown = t7();
         unknown.storageMeasured = false;
         check(stepped(unknown, 25.0, k2kHdr16, k4kSdr12, 60.0) ==
-                  "At 25 fps the camera records 2K Clear HDR 16-bit: 4K SDR 12-bit holds 18 fps for 25 minutes on this USB SSD (unconfirmed). "
+                  "At 25 fps the camera records HD Clear HDR 16-bit: 4K SDR 12-bit holds 18 fps for 25 minutes on this USB SSD (unconfirmed). "
                   "Storage type not measured: limits are the USB SSD's. Run the speed test.",
               "stepped down: an unmeasured drive is not named as the T7");
         Context tdn = nvme();
         tdn.tdn = true;
         check(stepped(tdn, 25.0, k2kHdr16, k4kHdr16, 30.0) ==
                   "Preview temporal denoise is on: 4K Clear HDR 16-bit drops frames at every rate tried (from 23 fps). "
-                  "At 25 fps the camera records 2K Clear HDR 16-bit. Turn it off to use 4K Clear HDR 16-bit.",
+                  "At 25 fps the camera records HD Clear HDR 16-bit. Turn it off to use 4K Clear HDR 16-bit.",
               "stepped down: TDN names itself and the way back");
         check(stepped(nvme(), 25.0, k2kHdr16, Mode{ 4096, 2304, true, 16, false }, 25.0) ==
-                  "At 25 fps the camera records 2K Clear HDR 16-bit: 4096x2304 Clear HDR 16-bit is limited to 25 fps by the sensor.",
+                  "At 25 fps the camera records HD Clear HDR 16-bit: 4096x2304 Clear HDR 16-bit is limited to 25 fps by the sensor.",
               "stepped down: a mode with no row is limited by the sensor");
         Context board = nvme();
         board.board = Board::Other;
         check(stepped(board, 25.0, k2kHdr16, k4kHdr16, 30.0) == "Limits are not measured on this Raspberry Pi.", "stepped down: another board");
-        check(highestText(nvme(), 60.0, k2kSdr12) == "60 fps is the most the enabled resolutions hold here (2K SDR 12-bit).",
+        check(highestText(nvme(), 60.0, k2kSdr12) == "60 fps is the most the enabled resolutions hold here (HD SDR 12-bit).",
               "highest: the most the enabled modes hold");
-        check(neverUsedText(k4kHdr16, capFor(nvme(), k4kHdr16, 30.0)) == " Never used here: 4K Clear HDR 16-bit already holds 23 fps.",
+        check(neverUsedText(k4kHdr16, capFor(nvme(), k4kHdr16, 30.0)) == " Earlier in the order, 4K Clear HDR 16-bit already holds 23 fps.",
               "never used: the earlier mode and its cap");
     }
 

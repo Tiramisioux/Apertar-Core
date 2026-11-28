@@ -3910,7 +3910,7 @@ std::string bootConfigSet(const ControlCommand &command)
 {
     const std::optional<std::string> revision = command.string("revision");
     if (command.string("text") && !bootConfigTextEnabled())
-        return errorReply(command.id, "config.txt is edited as text over ssh, not here.");
+        return errorReply(command.id, "Edit config.txt as text over ssh.");
     bootconf::Request request;
     std::string error;
     if (!bootConfigRequestFrom(command, &request, &error))
@@ -3958,7 +3958,7 @@ std::string bootConfigSet(const ControlCommand &command)
         return okReply(command.id, "\"written\":false,\"dry_run\":true," + body + ",\"revision\":" + bootconf::jsonString(current));
     if (result.displayChanged && !confirmDisplay)
         return errorReply(command.id,
-                          "This changes the display overlays. A DPI panel that is the camera's only screen stays dark "
+                          "This changes the display overlays. A DPI panel that is the camera's single screen stays dark "
                           "after the reboot without them, and with them GPIO 0-27 (I2C bus 1 included) belong to the panel. "
                           "Send confirm_display=true to save anyway.");
     if (result.changes.empty())
@@ -13572,7 +13572,7 @@ std::string ApertarCoreApp::testInputReply(const ControlCommand &command)
             // A script starts from a physical press only, as in 1.6.0.
             for (const std::string &action : line.actions)
                 if (hardware::scriptActionSlot(action) >= 0)
-                    return errorReply(command.id, "Scripts run from a button, not from the WebUI.");
+                    return errorReply(command.id, "Scripts run from their button.");
             const bool turn = key.size() > 3 && (key.compare(key.size() - 3, 3, "_cw") == 0 ||
                                                  (key.size() > 4 && key.compare(key.size() - 4, 4, "_ccw") == 0));
             handleHardwareInputAction(line.raw, !turn);   // a turn does not wake from standby, as on the knob
@@ -14060,7 +14060,7 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
                 return okReply(command.id);
         }
         if (soundRecordingActive())
-            return errorReply(command.id, "Standby is unavailable while recording audio.");
+            return errorReply(command.id, "Stop recording audio before entering standby.");
         if (!camera_.enterStandby())
             return errorReply(command.id, camera_.lastError());
         stopPreviewPublisher();
@@ -14254,7 +14254,7 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         if (const std::string problem = hwconf::parseEdits(command.fields, edits); !problem.empty())
             return errorReply(command.id, problem);
         if (text && !edits.empty())
-            return errorReply(command.id, "Send the whole file (text=) or single keys (set.<section>.<key>=), not both.");
+            return errorReply(command.id, "Send either the whole file (text=) or single keys (set.<section>.<key>=).");
         if (!text && edits.empty())
             return errorReply(command.id, "set_controls needs text= (the whole file), restore=true, or set.<section>.<key>=value.");
         // A whole file, restored text included, gets the same checks as POST /api/config.
@@ -14682,7 +14682,7 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         if (!value)
             return errorReply(command.id, std::string(knob.name) + " requires value.");
         if (*value < 0.0)
-            return errorReply(command.id, std::string(knob.name) + " cannot be negative.");
+            return errorReply(command.id, std::string(knob.name) + " must be zero or more.");
         return (camera_.*knob.setter)(static_cast<uint32_t>(*value))
             ? okReply(command.id, settingsBody(camera_.settings()))
             : errorReply(command.id, camera_.lastError());
@@ -15478,7 +15478,7 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         const std::string normalized = normalizePhotoFormatValue(*value);
         const SharedUiSettingsSnapshot uiSettings = readSharedUiSettings();
         if (uiSettings.photoTimelapse != "Off" && !photoFormatIsTimelapseSafeValue(normalized))
-            return errorReply(command.id, "Timelapse supports DNG, JPEG, PNG, or TIFF only.");
+            return errorReply(command.id, "Timelapse formats: DNG, JPEG, PNG or TIFF.");
 
         if (!updateSharedUiGeneralSettings({ { "photoFormat", normalized } }))
             return errorReply(command.id, "Could not update shared UI settings.");
@@ -15500,7 +15500,7 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
             command.string("format").value_or(uiSettings.photoFormat));
 
         if (intervalSeconds > 0 && !photoFormatIsTimelapseSafeValue(selectedFormat))
-            return errorReply(command.id, "Timelapse supports DNG, JPEG, PNG, or TIFF only.");
+            return errorReply(command.id, "Timelapse formats: DNG, JPEG, PNG or TIFF.");
 
         if (intervalSeconds == 0) {
             camera_.stopTimelapse();
@@ -16528,7 +16528,7 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         const std::string selectedFormat = normalizePhotoFormatValue(
             command.string("format").value_or(uiSettings.photoFormat));
         if (!photoFormatIsTimelapseSafeValue(selectedFormat))
-            return errorReply(command.id, "Timelapse supports DNG, JPEG, PNG, or TIFF only.");
+            return errorReply(command.id, "Timelapse formats: DNG, JPEG, PNG or TIFF.");
 
         if (!camera_.timelapseActive() &&
             !camera_.setStillExposureMode(true, uiSettings.photoLongExposureEnabled, intervalSeconds))

@@ -11736,7 +11736,7 @@ bool CameraController::enterStandby()
     if (state_ == CameraState::Standby)
         return true;
     if (recording_ || timelapseActive() || state_ != CameraState::Ready) {
-        setErrorLocked("Standby requires an idle camera, with recording and timelapse stopped.");
+        setErrorLocked("Stop recording and timelapse before entering standby.");
         return false;
     }
     // Drain still writes before releasing the camera; never discard a pending photo.
@@ -11777,7 +11777,7 @@ bool CameraController::setResolution(Resolution resolution)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (recording_) {
-        setErrorLocked("Resolution changes are blocked while recording.");
+        setErrorLocked("Stop recording to change the resolution.");
         return false;
     }
     const bool ladderWasActive = ladderActiveForLocked(settings_);   // a manual pick pins the mode (ladderOverride_)
@@ -11835,7 +11835,7 @@ bool CameraController::setFps(double fps)
             return false;
         }
         if (isProcessedVideoFormat(settings_.recordingFormat) || settings_.photoModeEnabled) {
-            setErrorLocked("FPS ramping works in cDNG and MLV takes only.");
+            setErrorLocked("FPS ramping works in cDNG and MLV takes.");
             return false;
         }
     }
@@ -12394,7 +12394,7 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
         out.limitWhy += " " + sustained::modeName(mode) + (cap.row.cell && cap.row.cell->log ? " + Log" : "") +
                         " drops frames at every fps tried (" + sustained::labelName(cap.row.label) + "): dropped frames are likely.";
     if (out.dynresTdnRestore && ladderActiveForLocked(out))
-        out.limitWhy += " Dynamic resolution turned preview temporal denoise off for this mode; it comes back on in a 2K mode.";
+        out.limitWhy += " Dynamic resolution turned preview temporal denoise off for this mode; it comes back on in an HD mode.";
     if (ladderOverride_ && modeLadder_.enabled)
         out.limitWhy += " You chose this mode: Dynamic resolution waits for the next fps change.";
 }
@@ -12497,7 +12497,7 @@ std::vector<std::pair<ladder::Lever, std::function<void(sustained::Context &)>>>
         v.setOn = "{\"cmd\":\"set_mode_ladder\",\"tdn\":\"off_in_4k\"}";
         v.setOff = "{\"cmd\":\"set_mode_ladder\",\"tdn\":\"keep\"}";
         v.effect = "Preview temporal denoise on drops frames at every rate in an unbinned mode (4K and crops). With this on, "
-                   "Dynamic resolution turns it off for those modes and back on in 2K. "
+                   "Dynamic resolution turns it off for those modes and back on in HD. "
                    "Off: Dynamic resolution leaves denoise as set. With denoise on, 4K modes are skipped.";
         v.basis = "measured";
         const bool tdnOff = modeLadder_.tdnOff;
@@ -12604,7 +12604,7 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
             }
         }
         step.neverUsed = !c.usable || c.cap <= 0.0 || c.cap <= reached + 0.0005;
-        step.why = !c.usable ? sustained::modeName(limitMode) + " cannot run in " + ladder::formatLabel(c.format) + "; it is skipped."
+        step.why = !c.usable ? sustained::modeName(limitMode) + " is skipped in " + ladder::formatLabel(c.format) + "."
             : useTable ? sustained::whyText(stepContext, limitMode, cap, state.modeCeiling)
                     : "The limits table has no measurement for " + ladder::formatLabel(c.format) + ": the sensor's own limit of " +
                           sustained::wholeFps(state.modeCeiling) + " fps in " + sustained::modeName(limitMode) + " applies.";
@@ -12613,7 +12613,7 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         if (c.usable && c.cap > 0.0 && step.neverUsed) {
             step.why += sustained::neverUsedText(reachedMode, held);
             if (draft.manualOrder)
-                allWarnings.push_back(ladder::label(c.mode) + " is never used." + sustained::neverUsedText(reachedMode, held));
+                allWarnings.push_back(ladder::label(c.mode) + " is skipped." + sustained::neverUsedText(reachedMode, held));
         }
         if (!step.neverUsed) {
             reached = c.cap;
@@ -12933,7 +12933,7 @@ bool CameraController::setShutterUs(uint32_t shutterUs)
     }
     if (settings_.photoModeEnabled && settings_.timelapseExposureLimitUs &&
         shutterUs > settings_.timelapseExposureLimitUs) {
-        setErrorLocked("Shutter time cannot exceed the timelapse interval.");
+        setErrorLocked("Shutter time stays within the timelapse interval.");
         return false;
     }
     const uint32_t ordinaryMaximum = uint32_t(std::ceil(1'000'000 / (settings_.photoModeEnabled ? std::min(24.0, settings_.fps) : settings_.fps)));
@@ -13069,7 +13069,7 @@ bool CameraController::setRecordingFormat(RecordingFormat format)
         return false;
     }
     if (recording_) {
-        setErrorLocked("Recording format changes are blocked while recording.");
+        setErrorLocked("Stop recording to change the recording format.");
         return false;
     }
 
@@ -13162,7 +13162,7 @@ bool CameraController::setCdngCompression(CdngCompression compression)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (recording_) {
-        setErrorLocked("Compression changes are blocked while recording.");
+        setErrorLocked("Stop recording to change the compression.");
         return false;
     }
     if (recordIsRawDng(settings_) && ladderActiveForLocked(settings_)) {
@@ -13178,7 +13178,7 @@ bool CameraController::setCdngLog(CdngLog log)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (recording_) {
-        setErrorLocked("Log changes are blocked while recording.");
+        setErrorLocked("Stop recording to change Log.");
         return false;
     }
     switch (settings_.recordingFormat) {
@@ -13212,7 +13212,7 @@ bool CameraController::setLossyDngRatio(LossyDngRatio ratio)
         return false;
     }
     if (recording_) {
-        setErrorLocked("Lossy cDNG ratio changes are blocked while recording.");
+        setErrorLocked("Stop recording to change the lossy cDNG ratio.");
         return false;
     }
     if (recordIsRawDng(settings_) && ladderActiveForLocked(settings_)) {
@@ -13231,7 +13231,7 @@ bool CameraController::setProresProfile(ProresProfile profile)
         setErrorLocked("ProRes recording requires Raspberry Pi 5-class hardware.");
         return false;
     }
-    if (recording_) { setErrorLocked("ProRes profile changes are blocked while recording."); return false; }
+    if (recording_) { setErrorLocked("Stop recording to change the ProRes profile."); return false; }
     CaptureSettings next = settings_;
     next.proresProfile = profile;
     if (next.recordChoice)   // the Record format's profile is the operator's: a step's profile is not
@@ -13277,7 +13277,7 @@ bool CameraController::setTuningFile(const std::string &path)
         return false;
     }
     if (recording_) {
-        setErrorLocked("Tuning file changes are blocked while recording.");
+        setErrorLocked("Stop recording to change the tuning file.");
         return false;
     }
     if (timelapseActive() || (!simulateCamera_ && session_ && session_->hasPendingPhotoCaptures())) {
@@ -13343,7 +13343,7 @@ bool CameraController::setRawBitDepth(uint32_t bitDepth)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (recording_) {
-        setErrorLocked("Raw bit depth changes are blocked while recording.");
+        setErrorLocked("Stop recording to change the raw bit depth.");
         return false;
     }
     const bool ladderWasActive = ladderActiveForLocked(settings_);   // a manual pick pins the mode (ladderOverride_)
@@ -13387,7 +13387,7 @@ bool CameraController::setClearHdr(bool enabled)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (recording_) {
-        setErrorLocked("Clear HDR changes are blocked while recording.");
+        setErrorLocked("Stop recording to change Clear HDR.");
         return false;
     }
     // An explicit choice beats Dynamic resolution: it pins the mode until the fps, the record format or the
@@ -13442,7 +13442,7 @@ namespace {
 const char *hdrKnobRefusal(const CaptureSettings &settings, bool recording)
 {
     if (recording)
-        return "Clear HDR settings are blocked while recording.";
+        return "Stop recording to change Clear HDR settings.";
     if (!settings.clearHdr)
         return "Clear HDR settings require Clear HDR to be on.";
     return nullptr;
@@ -13481,7 +13481,7 @@ bool CameraController::setHdrThresholdHigh(uint32_t value)
         return false;
     }
     if (value < settings_.hdrThresholdLow) {
-        setErrorLocked("HDR high threshold cannot be below the low threshold.");
+        setErrorLocked("HDR high threshold must be at or above the low threshold.");
         return false;
     }
     CaptureSettings next = settings_;
@@ -13501,7 +13501,7 @@ bool CameraController::setHdrThresholdLow(uint32_t value)
         return false;
     }
     if (value > settings_.hdrThresholdHigh) {
-        setErrorLocked("HDR low threshold cannot be above the high threshold.");
+        setErrorLocked("HDR low threshold must be at or below the high threshold.");
         return false;
     }
     CaptureSettings next = settings_;
@@ -13545,7 +13545,7 @@ bool CameraController::setH264Resolution(Resolution resolution)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (recording_) {
-        setErrorLocked("H.264 resolution changes are blocked while recording.");
+        setErrorLocked("Stop recording to change the H.264 resolution.");
         return false;
     }
 
@@ -13626,7 +13626,7 @@ bool CameraController::setClipNameTemplate(const std::string &value, std::string
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (recording_ || prerollTake_) {
-        setErrorLocked("Clip names cannot be changed while recording.");
+        setErrorLocked("Stop recording to change clip names.");
         return false;
     }
     const auto parsed = apertar::clipname::parse(value);
@@ -13712,7 +13712,7 @@ bool CameraController::setPreviewTdn(bool enabled)
         return false;
     }
     if (recording_) {
-        setErrorLocked("Preview temporal denoise changes are blocked while recording.");
+        setErrorLocked("Stop recording to change preview temporal denoise.");
         return false;
     }
     if (timelapseActive() || (!simulateCamera_ && session_ && session_->hasPendingPhotoCaptures())) {
@@ -13744,7 +13744,7 @@ bool CameraController::setStopOnDroppedFrame(bool enabled)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (recording_) {
-        setErrorLocked("Stop on Dropped Frame changes are blocked while recording.");
+        setErrorLocked("Stop recording to change Stop on Dropped Frame.");
         return false;
     }
     CaptureSettings next = settings_;
@@ -14058,7 +14058,7 @@ bool CameraController::queuePhotoCaptureLocked(PhotoCaptureFormat format, const 
                                                std::function<void()> onSaved, unsigned count)
 {
     if (recording_) {
-        setErrorLocked("Photo capture is unavailable while recording.");
+        setErrorLocked("Stop recording to capture a photo.");
         return false;
     }
 
@@ -14080,7 +14080,7 @@ bool CameraController::startTimelapse(PhotoCaptureFormat format, double interval
 #if APERTARCORE_HAS_LIBCAMERA
     if (!photoFormatIsTimelapseSafe(format)) {
         std::lock_guard<std::mutex> lock(mutex_);
-        setErrorLocked("Timelapse supports DNG, JPEG, PNG, or TIFF only.");
+        setErrorLocked("Timelapse formats: DNG, JPEG, PNG or TIFF.");
         return false;
     }
 #endif
@@ -14093,7 +14093,7 @@ bool CameraController::startTimelapse(PhotoCaptureFormat format, double interval
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (recording_) {
-            setErrorLocked("Timelapse is unavailable while recording.");
+            setErrorLocked("Stop recording to start a timelapse.");
             return false;
         }
 
