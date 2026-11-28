@@ -7068,7 +7068,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Camera Standby</h3>
-                  <p class="settings-card-copy">Wake with a hardware button or one power-button press. Networking stays available.</p>
+                  <p class="settings-card-copy">Wake with a hardware button or one power-button press; the touchscreen stays dark until then. Networking stays available.</p>
                 </div>
               </div>
               <div class="field-stack">
@@ -7261,7 +7261,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Iris</h3>
-                  <p class="settings-card-copy">The value is the f-number last sent from the camera.</p>
+                  <p class="settings-card-copy">The value is the f-number last sent from the camera; the lens reports no iris position.</p>
                 </div>
                 <div class="online-pill off" id="lensIrisValue">-</div>
               </div>
@@ -13209,7 +13209,7 @@ std::string_view webControlPageHtml()
             break;
           }
           default:
-            card.appendChild(createDomElement("div", "preset-empty", "A dedicated web control for this favorite comes later."));
+            card.appendChild(createDomElement("div", "preset-empty", "Set this favorite on the touch UI."));
             break;
         }
 
