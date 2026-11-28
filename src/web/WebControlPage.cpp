@@ -9615,7 +9615,8 @@ std::string_view webControlPageHtml()
       renderSensorModes();
       const cam = state.modesCam;
       try {
-        for (const command of commands)
+        // A lever's set_on/set_off is one command or a list sent in order (aids off = peaking off, zebra off).
+        for (const command of commands.flat())
           await sendCommand(Object.assign({}, command));
         const result = await ladderRequest(Object.assign({ cmd: "get_mode_ladder" }, ladderCameraFields()));
         applyModeLadder(result.mode_ladder, cam);
