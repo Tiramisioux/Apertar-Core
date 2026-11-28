@@ -11607,6 +11607,14 @@ void ApertarCoreApp::handleSingleHardwareInputAction(const std::string &action)
         toggleSharedUiBoolAction(action, "set_external_monitor_info_overlay", uiSettings.externalMonitorInfoOverlay == "On");
         return;
     }
+    if (action == "monitor_orientation") {
+        ControlCommand command;
+        command.name = "set_external_monitor_orientation";
+        command.fields["value"] = uiSettings.externalMonitorOrientation == "Upside Down" ? "Landscape" : "Upside Down";
+        (void)dispatchHardwareInputCommand(std::move(command));
+        publishEvent("{\"event\":\"hardware_action\",\"action\":\"" + escapeJson(action) + "\"}");
+        return;
+    }
     if (action == "audio_meter") {
         toggleSharedUiBoolAction(action, "set_audio_meter_enabled", uiSettings.audioMeterEnabled);
         return;
