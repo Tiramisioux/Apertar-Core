@@ -1594,8 +1594,8 @@ std::string_view webControlPageHtml()
       font-style: italic;
     }
 
-    /* Speed Ramp (Settings > Controls, under Frame Rate), Mode Ladder and Activated sensor modes (Settings > Modes), and the ladder in Camera settings */
-    /* Speed Ramp in Settings > Controls, a row of the Value Lists under Frame Rate: its options below its On/Off. */
+    /* Speed Ramp (Settings > Record), Mode Ladder and Activated sensor modes (Settings > Modes), and the ladder in Camera settings */
+    /* Speed Ramp in Settings > Record: its options below its On/Off. */
     .speed-ramp-option {
       display: flex;
       flex-direction: column;
@@ -4274,7 +4274,7 @@ std::string_view webControlPageHtml()
 
     /* The GPIO and hardware dropdowns (the Controls panel, and the Hardware card on the Config page) are white and
        dark-texted, like CineMate's web GUI, so they are easy to see. Every other dropdown keeps the dark look. */
-    [data-panel="controls"] .settings-select,
+    #settingsControlsCard .settings-select,
     #hardwareDevices .settings-select {
       background-color: var(--select-bg);
       color: var(--select-fg);
@@ -4285,24 +4285,24 @@ std::string_view webControlPageHtml()
         linear-gradient(135deg, #52525b 50%, transparent 50%);
     }
 
-    [data-panel="controls"] .settings-select option,
+    #settingsControlsCard .settings-select option,
     #hardwareDevices .settings-select option {
       background: var(--select-bg);
       color: var(--select-fg);
     }
 
-    [data-panel="controls"] .settings-select option:disabled,
+    #settingsControlsCard .settings-select option:disabled,
     #hardwareDevices .settings-select option:disabled {
       color: #a1a1aa;
     }
 
-    [data-panel="controls"] .settings-select:focus,
+    #settingsControlsCard .settings-select:focus,
     #hardwareDevices .settings-select:focus {
       border-color: #71717a;
       box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28);
     }
 
-    [data-panel="controls"] .settings-select:disabled,
+    #settingsControlsCard .settings-select:disabled,
     #hardwareDevices .settings-select:disabled {
       opacity: 1;
       background-color: #e4e4e7;
@@ -4314,7 +4314,7 @@ std::string_view webControlPageHtml()
     }
 
     /* The pin dropdowns (GPIO in rows, GPIO out rows) keep the page's normal dark look. */
-    [data-panel="controls"] .settings-select.controls-pin-select {
+    #settingsControlsCard .settings-select.controls-pin-select {
       background-color: rgba(9, 9, 11, 0.72);
       color: #f4f4f5;
       border-color: #27272a;
@@ -4324,22 +4324,22 @@ std::string_view webControlPageHtml()
         linear-gradient(135deg, #71717a 50%, transparent 50%);
     }
 
-    [data-panel="controls"] .settings-select.controls-pin-select option {
+    #settingsControlsCard .settings-select.controls-pin-select option {
       background: #09090b;
       color: #f4f4f5;
     }
 
     /* A pin another control holds: greyed, with its function in the label. */
-    [data-panel="controls"] .settings-select.controls-pin option[data-used] {
+    #settingsControlsCard .settings-select.controls-pin option[data-used] {
       color: #8b8b94;
     }
 
-    [data-panel="controls"] .settings-select.controls-pin-select:focus {
+    #settingsControlsCard .settings-select.controls-pin-select:focus {
       border-color: #3f3f46;
       box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
     }
 
-    [data-panel="controls"] .settings-select.controls-pin-select:disabled {
+    #settingsControlsCard .settings-select.controls-pin-select:disabled {
       opacity: 0.56;
       background-color: rgba(9, 9, 11, 0.72);
       color: #f4f4f5;
@@ -5654,10 +5654,6 @@ std::string_view webControlPageHtml()
             <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/favorites.png" alt=""></span>
             <span>Favorites</span>
           </button>
-          <button class="settings-nav-item" data-panel="monitoring" type="button">
-            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/monitoring.png" alt=""></span>
-            <span>Monitoring</span>
-          </button>
           <button class="settings-nav-item" data-panel="record" type="button">
             <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/record.png" alt=""></span>
             <span>Record</span>
@@ -5666,33 +5662,41 @@ std::string_view webControlPageHtml()
             <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/resolution.png" alt=""></span>
             <span>Modes</span>
           </button>
+          <button class="settings-nav-item" data-panel="steps" type="button">
+            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/levels.png" alt=""></span>
+            <span>Dial steps</span>
+          </button>
+          <button class="settings-nav-item" data-panel="monitoring" type="button">
+            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/monitoring.png" alt=""></span>
+            <span>Monitoring</span>
+          </button>
           <button class="settings-nav-item" data-panel="audio" type="button">
             <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/audio.png" alt=""></span>
             <span>Audio</span>
-          </button>
-          <button class="settings-nav-item" data-panel="power" type="button">
-            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/media.png" alt=""></span>
-            <span>Media</span>
-          </button>
-          <button class="settings-nav-item" data-panel="controls" type="button">
-            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/settings.png" alt=""></span>
-            <span>Controls</span>
           </button>
           <button class="settings-nav-item lens-nav-dim" data-panel="lens" type="button">
             <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/lens.png" alt=""></span>
             <span>Lens</span>
           </button>
+          <button class="settings-nav-item" data-panel="media" type="button">
+            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/media.png" alt=""></span>
+            <span>Media</span>
+          </button>
+          <button class="settings-nav-item" data-panel="power" type="button">
+            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/power.png" alt=""></span>
+            <span>Power</span>
+          </button>
+          <button class="settings-nav-item" data-panel="hardware" type="button">
+            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/config.png" alt=""></span>
+            <span>Hardware</span>
+          </button>
+          <button class="settings-nav-item" data-panel="presets" type="button">
+            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/folder.png" alt=""></span>
+            <span>Presets</span>
+          </button>
           <button class="settings-nav-item" data-panel="system" type="button">
             <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/system.png" alt=""></span>
             <span>System</span>
-          </button>
-          <button class="settings-nav-item" data-panel="presets" type="button">
-            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/levels.png" alt=""></span>
-            <span>Presets</span>
-          </button>
-          <button class="settings-nav-item" data-panel="config" type="button">
-            <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/config.png" alt=""></span>
-            <span>Config</span>
           </button>
           <button class="settings-nav-item" data-panel="info" type="button">
             <span class="settings-nav-icon"><img class="settings-nav-icon-image" src="/icons/info.png" alt=""></span>
@@ -6036,6 +6040,35 @@ std::string_view webControlPageHtml()
                 <div class="settings-summary-tile">
                   <div class="settings-summary-label">Storage</div>
                   <div class="settings-summary-value" id="settingsStorageSummary">--</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card" data-search="speed ramp ramp frame rate fps during take shutter sync audio stretched">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Speed Ramp</h3>
+                  <p class="settings-card-copy">Change the frame rate during a take.</p>
+                </div>
+              </div>
+              <div class="field-stack speed-ramp-block" id="settingsSpeedRampCard" data-dual-tie="shared">
+                <span class="subtle-note hidden" id="settingsSpeedRampNote"></span>
+                <div class="pill-grid ladder-pair" id="settingsSpeedRampOptions"></div>
+                <span class="subtle-note">Change the frame rate during a take. The clip keeps the rate it started at, so the faster parts play back as slow motion.</span>
+                <div class="speed-ramp-option">
+                  <span class="input-label">Shutter sync</span>
+                  <div class="pill-grid" id="settingsSpeedRampShutterOptions"></div>
+                  <span class="subtle-note">Angle keeps the motion blur. Exposure keeps the brightness.</span>
+                </div>
+                <div class="speed-ramp-option">
+                  <span class="input-label">Audio (experimental)</span>
+                  <div class="pill-grid" id="settingsSpeedRampAudioOptions"></div>
+                  <span class="subtle-note">The WAV runs in real time. Stretched also writes a _stretched.wav that follows the clip's slow motion, pitch kept.</span>
+                </div>
+                <div class="speed-ramp-option">
+                  <span class="input-label">After the take</span>
+                  <div class="pill-grid" id="settingsSpeedRampAfterOptions"></div>
+                  <span class="subtle-note">Stay: the ramped FPS stays when you stop. Return: back to the FPS you pressed record at (or the start FPS when that one is not available in the mode).</span>
                 </div>
               </div>
             </div>
@@ -6414,6 +6447,43 @@ std::string_view webControlPageHtml()
                 </div>
               </div>
             </div>
+
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">UI Orientation</h3>
+                  <p class="settings-card-copy">Rotate the full DPI interface and live preview.</p>
+                </div>
+              </div>
+              <div class="field-stack">
+                <label class="input-label" for="settingsUiOrientationSelect">Orientation</label>
+                <select class="settings-select" id="settingsUiOrientationSelect">
+                  <option value="Landscape">Landscape</option>
+                  <option value="Left Side">Left Side</option>
+                  <option value="Right Side">Right Side</option>
+                  <option value="Upside Down">Upside Down</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Controls Transparency</h3>
+                  <p class="settings-card-copy">Fades the camera page control backgrounds; text stays readable.</p>
+                </div>
+              </div>
+              <div class="settings-field-grid">
+                <label class="field-stack">
+                  <span class="input-label">Opacity</span>
+                  <select class="settings-select" id="settingsControlsOpacitySelect"></select>
+                </label>
+                <label class="field-stack">
+                  <span class="input-label">Controls</span>
+                  <select class="settings-select" id="settingsControlsModeSelect"></select>
+                </label>
+              </div>
+            </div>
           </section>
 
           <section class="settings-panel" data-panel="audio">
@@ -6515,74 +6585,7 @@ std::string_view webControlPageHtml()
             </div>
           </section>
 
-          <section class="settings-panel" data-panel="system">
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">UI Orientation</h3>
-                  <p class="settings-card-copy">Rotate the full DPI interface and live preview.</p>
-                </div>
-              </div>
-              <div class="field-stack">
-                <label class="input-label" for="settingsUiOrientationSelect">Orientation</label>
-                <select class="settings-select" id="settingsUiOrientationSelect">
-                  <option value="Landscape">Landscape</option>
-                  <option value="Left Side">Left Side</option>
-                  <option value="Right Side">Right Side</option>
-                  <option value="Upside Down">Upside Down</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Controls Transparency</h3>
-                  <p class="settings-card-copy">Fades the camera page control backgrounds; text stays readable.</p>
-                </div>
-              </div>
-              <div class="settings-field-grid">
-                <label class="field-stack">
-                  <span class="input-label">Opacity</span>
-                  <select class="settings-select" id="settingsControlsOpacitySelect"></select>
-                </label>
-                <label class="field-stack">
-                  <span class="input-label">Controls</span>
-                  <select class="settings-select" id="settingsControlsModeSelect"></select>
-                </label>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Date &amp; Time</h3>
-                  <p class="settings-card-copy">Set local time and date for clips and metadata.</p>
-                </div>
-              </div>
-              <div class="settings-field-grid">
-                <div class="field-stack field-span-2">
-                  <label class="input-label" for="settingsTimeZoneSelect">Timezone</label>
-                  <select class="settings-select" id="settingsTimeZoneSelect"></select>
-                </div>
-                <div class="field-stack field-span-2">
-                  <label class="input-label" for="settingsDateTimeInput">Local Date &amp; Time</label>
-                  <input class="settings-input" id="settingsDateTimeInput" type="datetime-local" />
-                </div>
-              </div>
-              <section class="select-block">
-                <div class="select-topline">
-                  <span>Show on Camera Page</span>
-                </div>
-                <span class="subtle-note">Display date and time on camera page.</span>
-                <div class="pill-grid" id="settingsDateTimeOverlayOptions"></div>
-              </section>
-              <div class="settings-action-row">
-                <button class="primary-button" id="applyDateTimeButton" type="button">Apply Date &amp; Time</button>
-                <span class="subtle-note">Writes the system clock and RTC with the selected timezone.</span>
-              </div>
-            </div>
-
+          <section class="settings-panel" data-panel="media">
             <div class="settings-card" id="settingsMediaCard" data-search="storage ssd card format eject mount">
               <div class="settings-card-head">
                 <div>
@@ -6715,6 +6718,331 @@ std::string_view webControlPageHtml()
                 <span class="subtle-note" id="storagePrerollAutoNote">On: runs when Core starts and when a card is inserted or formatted. Off: the button runs it.</span>
               </div>
               <div class="subtle-note" id="storagePrerollLast" hidden></div>
+            </div>
+          </section>
+
+          <section class="settings-panel" data-panel="power">
+            <div class="settings-card" id="settingsBatteryCard">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Battery</h3>
+                  <p class="settings-card-copy">Set the battery profile and capacity used for runtime estimates.</p>
+                </div>
+                <div class="online-pill" id="settingsBatteryTypeValue">V-Mount</div>
+              </div>
+              <div class="field-stack">
+                <label class="input-label" for="settingsBatteryTypeSelect">Battery Type</label>
+                <select class="settings-select" id="settingsBatteryTypeSelect"></select>
+              </div>
+              <div class="field-stack">
+                <label class="input-label" for="settingsBatteryCapacitySelect">Battery Capacity</label>
+                <select class="settings-select" id="settingsBatteryCapacitySelect"></select>
+              </div>
+              <div class="settings-action-row">
+                <span class="subtle-note" id="settingsBatteryCapacityNote">Used for remaining runtime estimates.</span>
+              </div>
+            </div>
+
+            <div class="settings-card hidden" id="settingsCustomBatteryCard">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Custom Capacity</h3>
+                  <p class="settings-card-copy">Fine-tune custom capacity and voltage endpoints.</p>
+                </div>
+              </div>
+              <div class="settings-summary-grid">
+                <div class="settings-summary-tile" style="grid-column: 1 / -1;">
+                  <div class="settings-summary-label">Battery Capacity</div>
+                  <div class="settings-summary-value" id="settingsCustomBatteryWhValue">150Wh</div>
+                </div>
+                <div class="settings-summary-tile custom-battery-voltage">
+                  <div class="settings-summary-label">Full Voltage</div>
+                  <div class="settings-summary-value" id="settingsCustomBatteryFullVoltageValue">16.8V</div>
+                </div>
+                <div class="settings-summary-tile custom-battery-voltage">
+                  <div class="settings-summary-label">Empty Voltage</div>
+                  <div class="settings-summary-value" id="settingsCustomBatteryEmptyVoltageValue">13.2V</div>
+                </div>
+              </div>
+              <div class="action-grid two-col">
+                <button class="secondary-button" id="decreaseCustomBatteryWhButton" type="button">-5Wh</button>
+                <button class="secondary-button" id="increaseCustomBatteryWhButton" type="button">+5Wh</button>
+              </div>
+              <div class="action-grid two-col custom-battery-voltage">
+                <button class="secondary-button" id="decreaseCustomBatteryFullVoltageButton" type="button">Full -0.1V</button>
+                <button class="secondary-button" id="increaseCustomBatteryFullVoltageButton" type="button">Full +0.1V</button>
+                <button class="secondary-button" id="decreaseCustomBatteryEmptyVoltageButton" type="button">Empty -0.1V</button>
+                <button class="secondary-button" id="increaseCustomBatteryEmptyVoltageButton" type="button">Empty +0.1V</button>
+              </div>
+            </div>
+
+            <div class="settings-card" id="settingsBatteryInfoCard">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Battery Info</h3>
+                  <p class="settings-card-copy">Live power telemetry and estimated remaining runtime.</p>
+                </div>
+              </div>
+              <div class="capture-list">
+                <div class="capture-row">
+                  <span class="capture-key">Voltage / Current</span>
+                  <div class="capture-value-stack">
+                    <span class="capture-value" id="settingsBatteryInfoPrimary">--</span>
+                    <span class="capture-detail" id="settingsBatteryInfoSecondary">--</span>
+                  </div>
+                </div>
+                <div class="capture-row">
+                  <span class="capture-key">Runtime Estimate</span>
+                  <span class="capture-value" id="settingsBatteryRuntimeValue">--</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-card" id="settingsAutoPowerOffCard">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Auto Power Off</h3>
+                  <p class="settings-card-copy">Automatically shut down after inactivity.</p>
+                </div>
+                <div class="online-pill" id="settingsSleepModeValue">Off</div>
+              </div>
+              <div class="field-stack">
+                <label class="input-label" for="settingsSleepModeSelect">Power Off</label>
+                <select class="settings-select" id="settingsSleepModeSelect">
+                  <option value="Off">Off</option>
+                  <option value="1 min">1 min</option>
+                  <option value="2 min">2 min</option>
+                  <option value="5 min">5 min</option>
+                  <option value="10 min">10 min</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="settings-card" id="settingsStandbyCard">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Camera Standby</h3>
+                  <p class="settings-card-copy">Wake with a hardware button or one power-button press; the touchscreen stays dark until then. Networking stays available.</p>
+                </div>
+              </div>
+              <div class="field-stack">
+                <label class="input-label" for="settingsStandbySelect">After Inactivity</label>
+                <select class="settings-select" id="settingsStandbySelect">
+                  <option value="0">Off</option>
+                  <option value="30">30 sec</option>
+                  <option value="60">1 min</option>
+                  <option value="120">2 min</option>
+                  <option value="300">5 min</option>
+                  <option value="600">10 min</option>
+                  <option value="900">15 min</option>
+                  <option value="1800">30 min</option>
+                </select>
+              </div>
+              <div class="field-stack">
+                <label class="input-label" for="settingsStandbyUsbSelect">USB Power in Standby</label>
+                <select class="settings-select" id="settingsStandbyUsbSelect">
+                  <option value="false">Keep On</option>
+                  <option value="true">Off</option>
+                </select>
+                <p class="settings-card-copy">USB power-off is skipped when USB storage is mounted or a USB network adapter is present.</p>
+              </div>
+            </div>
+
+            <div class="settings-card" id="settingsPowerActionsCard">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Power Actions</h3>
+                  <p class="settings-card-copy">Device control actions from the web control page.</p>
+                </div>
+              </div>
+              <div class="action-grid two-col power-actions-grid">
+                <button class="secondary-button standby-button" id="settingsStandbyButton" type="button">Standby</button>
+                <button class="secondary-button" id="restartSystemButton" type="button">Restart Camera</button>
+                <button class="danger-button" id="powerOffSystemButton" type="button">Shutdown</button>
+              </div>
+              <div class="settings-action-row">
+                <span class="subtle-note">Uses the same system-level permissions as the local UI.</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-panel" data-panel="presets">
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Save Current Preset</h3>
+                  <p class="settings-card-copy">Capture the live Apertar setup into the same preset format used by the native UI.</p>
+                </div>
+              </div>
+              <div class="settings-field-grid">
+                <div class="field-stack field-span-2">
+                  <label class="input-label" for="savePresetNameInput">Preset Name</label>
+                  <input class="settings-input" id="savePresetNameInput" type="text" placeholder="Preset Name" maxlength="64" />
+                </div>
+              </div>
+              <div class="settings-action-row">
+                <button class="primary-button" id="saveCurrentPresetButton" type="button">Save Current Preset</button>
+                <span class="subtle-note">Saved presets appear here and in the camera UI preset library.</span>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Preset Library</h3>
+                  <p class="settings-card-copy">Download camera presets saved on the Apertar system and share them anywhere.</p>
+                </div>
+                <div class="online-pill" id="settingsPresetCountPill">0</div>
+              </div>
+              <div class="settings-action-row">
+                <button class="primary-button" id="importPresetButton" type="button">Import Presets</button>
+                <button class="secondary-button" id="refreshPresetsButton" type="button">Refresh Library</button>
+                <span class="subtle-note">These are the same preset files used by the native UI.</span>
+              </div>
+              <input id="presetImportInput" type="file" accept=".apertar-preset.json,application/json" multiple style="display:none;" />
+              <div class="preset-list" id="settingsPresetList">
+                <div class="preset-empty">Presets saved on the camera appear here.</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-panel" data-panel="hardware">
+            <div class="settings-card" data-search="hardware devices detected gpio i2c display input">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Devices</h3>
+                  <p class="settings-card-copy">The devices Apertar can use: whether each one is detected, and its settings. Core applies saved settings at once; the camera screen and automount read theirs when they restart.</p>
+                </div>
+                <div class="online-pill" id="hardwareStatePill">Not Loaded</div>
+              </div>
+
+              <div class="config-issues" id="hardwareMessage" hidden></div>
+              <div class="config-issues info" id="hardwarePending" hidden></div>
+              <div id="hardwareDevices"></div>
+
+              <div class="settings-action-row">
+                <button class="secondary-button" id="reloadHardwareButton" type="button">Reload</button>
+                <button class="primary-button" id="saveHardwareButton" type="button" disabled>Save Hardware</button>
+                <span class="subtle-note">The Config file card on System shows the same file.</span>
+              </div>
+            </div>
+
+            <div class="settings-card" id="settingsControlsCard" data-search="hardware buttons knobs pins gpio in gpio out button switch encoder rotary knob pin tally led">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Buttons, knobs and pins</h3>
+                  <p class="settings-card-copy">What each button, switch, knob, LED and I2C device on the camera does. A saved change applies at once; during a take, when it ends.</p>
+                </div>
+                <div class="online-pill" id="controlsStatePill">Not Loaded</div>
+              </div>
+
+              <div class="config-issues" id="controlsMessage" hidden></div>
+              <div class="config-issues info" id="controlsPending" hidden></div>
+              <div class="controls-listen-note" id="controlsListenNote" hidden></div>
+              <div id="controlsRows"></div>
+              <div class="controls-review" id="controlsReview" hidden></div>
+
+              <div class="settings-action-row">
+                <button class="secondary-button" id="reloadControlsButton" type="button">Reload</button>
+                <button class="secondary-button" id="listenControlsButton" type="button">Listen</button>
+                <button class="secondary-button" id="undoControlsButton" type="button">Undo last save</button>
+                <button class="primary-button" id="saveControlsButton" type="button" disabled>Save Controls</button>
+                <span class="subtle-note">Saved changes are checked first, kept in the file's history, and applied at once.</span>
+              </div>
+            </div>
+
+            <!-- Dual Sensor (design §5.3, T67's card brought forward): what CAM1 shares with CAM0, which cameras record,
+                 and the phase lock. Greyed while config.txt names no Camera 1 sensor; the stored values stay. -->
+            <div class="settings-card dual-sensor-card" id="settingsDualSensorCard" data-search="dual sensor enable on off unison tie two cameras cam1 camera 1 second sensor share shared follow iso shutter fps wb white balance resolution record both phase lock sync">
+              <div class="settings-card-head wrap-head">
+                <div>
+                  <h3 class="settings-card-title">Dual Sensor</h3>
+                  <p class="settings-card-copy" id="dualSensorNote"></p>
+                </div>
+                <div class="switch-field">
+                  <span>Dual sensor</span>
+                  <div class="pill-grid ladder-pair" id="dualSensorEnabledOptions"></div>
+                </div>
+              </div>
+              <section class="select-block">
+                <div class="select-topline">
+                  <span>Controls</span>
+                </div>
+                <div class="dual-tie-row dual-unison">
+                  <span class="dual-tie-label">Unison</span>
+                  <div class="pill-grid ladder-pair" id="dualSensorUnisonOptions"></div>
+                </div>
+                <span class="subtle-note">On: CAM1 follows CAM0 in every control. Off: tie each control below; an untied one is set on CAM1.</span>
+                <div class="dual-ties" id="dualSensorTies"></div>
+                <span class="subtle-note system-value dual-found-note" id="dualSensorFoundNote" hidden></span>
+              </section>
+              <section class="select-block">
+                <div class="select-topline">
+                  <span>Output</span>
+                </div>
+                <div class="settings-field-grid">
+                  <div class="field-stack">
+                    <label class="input-label" for="settingsPreviewSourceSelect">HDMI 0 view</label>
+                    <select class="settings-select" id="settingsPreviewSourceSelect"></select>
+                  </div>
+                  <div class="field-stack">
+                    <label class="input-label" for="settingsHdmi1SourceSelect">HDMI 1 view</label>
+                    <select class="settings-select" id="settingsHdmi1SourceSelect"></select>
+                  </div>
+                </div>
+                <span class="subtle-note">Each port: one camera, both side by side, or one inside the other (PiP). HDMI 1 is the board's FFC connector. Saved now; the monitors follow it once the dual HDMI view is built (until then both show CAM0).</span>
+              </section>
+              <section class="select-block">
+                <div class="select-topline">
+                  <span>Record</span>
+                </div>
+                <div class="pill-grid" id="dualSensorRecordOptions"></div>
+                <span class="subtle-note">Follow preview records the cameras the HDMI views show.</span>
+              </section>
+            </div>
+          </section>
+
+          <section class="settings-panel" data-panel="steps">
+            <div class="settings-card" data-search="dial steps value list lists iso shutter angle fps frame rate white balance step dynamic resolution up to">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Dial steps</h3>
+                  <p class="settings-card-copy">The values the dials and pills step through: ISO, shutter, FPS and white balance. Dynamic resolution's Up to menu uses the FPS list.</p>
+                </div>
+              </div>
+              <div class="field-stack" id="settingsValueLists"></div>
+            </div>
+          </section>
+
+          <section class="settings-panel" data-panel="system">
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Date &amp; Time</h3>
+                  <p class="settings-card-copy">Set local time and date for clips and metadata.</p>
+                </div>
+              </div>
+              <div class="settings-field-grid">
+                <div class="field-stack field-span-2">
+                  <label class="input-label" for="settingsTimeZoneSelect">Timezone</label>
+                  <select class="settings-select" id="settingsTimeZoneSelect"></select>
+                </div>
+                <div class="field-stack field-span-2">
+                  <label class="input-label" for="settingsDateTimeInput">Local Date &amp; Time</label>
+                  <input class="settings-input" id="settingsDateTimeInput" type="datetime-local" />
+                </div>
+              </div>
+              <section class="select-block">
+                <div class="select-topline">
+                  <span>Show on Camera Page</span>
+                </div>
+                <span class="subtle-note">Display date and time on camera page.</span>
+                <div class="pill-grid" id="settingsDateTimeOverlayOptions"></div>
+              </section>
+              <div class="settings-action-row">
+                <button class="primary-button" id="applyDateTimeButton" type="button">Apply Date &amp; Time</button>
+                <span class="subtle-note">Writes the system clock and RTC with the selected timezone.</span>
+              </div>
             </div>
 
             <div class="settings-card" id="settingsPerformanceCard">
@@ -6900,294 +7228,49 @@ std::string_view webControlPageHtml()
               </div>
             </div>
 
-            <!-- Dual Sensor (design §5.3, T67's card brought forward): what CAM1 shares with CAM0, which cameras record,
-                 and the phase lock. Greyed while config.txt names no Camera 1 sensor; the stored values stay. -->
-            <div class="settings-card dual-sensor-card" id="settingsDualSensorCard" data-search="dual sensor enable on off unison tie two cameras cam1 camera 1 second sensor share shared follow iso shutter fps wb white balance resolution record both phase lock sync">
-              <div class="settings-card-head wrap-head">
-                <div>
-                  <h3 class="settings-card-title">Dual Sensor</h3>
-                  <p class="settings-card-copy" id="dualSensorNote"></p>
-                </div>
-                <div class="switch-field">
-                  <span>Dual sensor</span>
-                  <div class="pill-grid ladder-pair" id="dualSensorEnabledOptions"></div>
-                </div>
-              </div>
-              <section class="select-block">
-                <div class="select-topline">
-                  <span>Controls</span>
-                </div>
-                <div class="dual-tie-row dual-unison">
-                  <span class="dual-tie-label">Unison</span>
-                  <div class="pill-grid ladder-pair" id="dualSensorUnisonOptions"></div>
-                </div>
-                <span class="subtle-note">On: CAM1 follows CAM0 in every control. Off: tie each control below; an untied one is set on CAM1.</span>
-                <div class="dual-ties" id="dualSensorTies"></div>
-                <span class="subtle-note system-value dual-found-note" id="dualSensorFoundNote" hidden></span>
-              </section>
-              <section class="select-block">
-                <div class="select-topline">
-                  <span>Output</span>
-                </div>
-                <div class="settings-field-grid">
-                  <div class="field-stack">
-                    <label class="input-label" for="settingsPreviewSourceSelect">HDMI 0 view</label>
-                    <select class="settings-select" id="settingsPreviewSourceSelect"></select>
-                  </div>
-                  <div class="field-stack">
-                    <label class="input-label" for="settingsHdmi1SourceSelect">HDMI 1 view</label>
-                    <select class="settings-select" id="settingsHdmi1SourceSelect"></select>
-                  </div>
-                </div>
-                <span class="subtle-note">Each port: one camera, both side by side, or one inside the other (PiP). HDMI 1 is the board's FFC connector. Saved now; the monitors follow it once the dual HDMI view is built (until then both show CAM0).</span>
-              </section>
-              <section class="select-block">
-                <div class="select-topline">
-                  <span>Record</span>
-                </div>
-                <div class="pill-grid" id="dualSensorRecordOptions"></div>
-                <span class="subtle-note">Follow preview records the cameras the HDMI views show.</span>
-              </section>
-            </div>
-
-            <div class="settings-card" id="settingsPowerActionsCard">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Power Actions</h3>
-                  <p class="settings-card-copy">Device control actions from the web control page.</p>
-                </div>
-              </div>
-              <div class="action-grid two-col power-actions-grid">
-                <button class="secondary-button standby-button" id="settingsStandbyButton" type="button">Standby</button>
-                <button class="secondary-button" id="restartSystemButton" type="button">Restart Camera</button>
-                <button class="danger-button" id="powerOffSystemButton" type="button">Shutdown</button>
-              </div>
-              <div class="settings-action-row">
-                <span class="subtle-note">Uses the same system-level permissions as the local UI.</span>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-panel" data-panel="power">
-            <div class="settings-card" id="settingsBatteryCard">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Battery</h3>
-                  <p class="settings-card-copy">Set the battery profile and capacity used for runtime estimates.</p>
-                </div>
-                <div class="online-pill" id="settingsBatteryTypeValue">V-Mount</div>
-              </div>
-              <div class="field-stack">
-                <label class="input-label" for="settingsBatteryTypeSelect">Battery Type</label>
-                <select class="settings-select" id="settingsBatteryTypeSelect"></select>
-              </div>
-              <div class="field-stack">
-                <label class="input-label" for="settingsBatteryCapacitySelect">Battery Capacity</label>
-                <select class="settings-select" id="settingsBatteryCapacitySelect"></select>
-              </div>
-              <div class="settings-action-row">
-                <span class="subtle-note" id="settingsBatteryCapacityNote">Used for remaining runtime estimates.</span>
-              </div>
-            </div>
-
-            <div class="settings-card hidden" id="settingsCustomBatteryCard">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Custom Capacity</h3>
-                  <p class="settings-card-copy">Fine-tune custom capacity and voltage endpoints.</p>
-                </div>
-              </div>
-              <div class="settings-summary-grid">
-                <div class="settings-summary-tile" style="grid-column: 1 / -1;">
-                  <div class="settings-summary-label">Battery Capacity</div>
-                  <div class="settings-summary-value" id="settingsCustomBatteryWhValue">150Wh</div>
-                </div>
-                <div class="settings-summary-tile custom-battery-voltage">
-                  <div class="settings-summary-label">Full Voltage</div>
-                  <div class="settings-summary-value" id="settingsCustomBatteryFullVoltageValue">16.8V</div>
-                </div>
-                <div class="settings-summary-tile custom-battery-voltage">
-                  <div class="settings-summary-label">Empty Voltage</div>
-                  <div class="settings-summary-value" id="settingsCustomBatteryEmptyVoltageValue">13.2V</div>
-                </div>
-              </div>
-              <div class="action-grid two-col">
-                <button class="secondary-button" id="decreaseCustomBatteryWhButton" type="button">-5Wh</button>
-                <button class="secondary-button" id="increaseCustomBatteryWhButton" type="button">+5Wh</button>
-              </div>
-              <div class="action-grid two-col custom-battery-voltage">
-                <button class="secondary-button" id="decreaseCustomBatteryFullVoltageButton" type="button">Full -0.1V</button>
-                <button class="secondary-button" id="increaseCustomBatteryFullVoltageButton" type="button">Full +0.1V</button>
-                <button class="secondary-button" id="decreaseCustomBatteryEmptyVoltageButton" type="button">Empty -0.1V</button>
-                <button class="secondary-button" id="increaseCustomBatteryEmptyVoltageButton" type="button">Empty +0.1V</button>
-              </div>
-            </div>
-
-            <div class="settings-card" id="settingsBatteryInfoCard">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Battery Info</h3>
-                  <p class="settings-card-copy">Live power telemetry and estimated remaining runtime.</p>
-                </div>
-              </div>
-              <div class="capture-list">
-                <div class="capture-row">
-                  <span class="capture-key">Voltage / Current</span>
-                  <div class="capture-value-stack">
-                    <span class="capture-value" id="settingsBatteryInfoPrimary">--</span>
-                    <span class="capture-detail" id="settingsBatteryInfoSecondary">--</span>
-                  </div>
-                </div>
-                <div class="capture-row">
-                  <span class="capture-key">Runtime Estimate</span>
-                  <span class="capture-value" id="settingsBatteryRuntimeValue">--</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-card" id="settingsAutoPowerOffCard">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Auto Power Off</h3>
-                  <p class="settings-card-copy">Automatically shut down after inactivity.</p>
-                </div>
-                <div class="online-pill" id="settingsSleepModeValue">Off</div>
-              </div>
-              <div class="field-stack">
-                <label class="input-label" for="settingsSleepModeSelect">Power Off</label>
-                <select class="settings-select" id="settingsSleepModeSelect">
-                  <option value="Off">Off</option>
-                  <option value="1 min">1 min</option>
-                  <option value="2 min">2 min</option>
-                  <option value="5 min">5 min</option>
-                  <option value="10 min">10 min</option>
-                </select>
-              </div>
-            </div>
-            <div class="settings-card" id="settingsStandbyCard">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Camera Standby</h3>
-                  <p class="settings-card-copy">Wake with a hardware button or one power-button press; the touchscreen stays dark until then. Networking stays available.</p>
-                </div>
-              </div>
-              <div class="field-stack">
-                <label class="input-label" for="settingsStandbySelect">After Inactivity</label>
-                <select class="settings-select" id="settingsStandbySelect">
-                  <option value="0">Off</option>
-                  <option value="30">30 sec</option>
-                  <option value="60">1 min</option>
-                  <option value="120">2 min</option>
-                  <option value="300">5 min</option>
-                  <option value="600">10 min</option>
-                  <option value="900">15 min</option>
-                  <option value="1800">30 min</option>
-                </select>
-              </div>
-              <div class="field-stack">
-                <label class="input-label" for="settingsStandbyUsbSelect">USB Power in Standby</label>
-                <select class="settings-select" id="settingsStandbyUsbSelect">
-                  <option value="false">Keep On</option>
-                  <option value="true">Off</option>
-                </select>
-                <p class="settings-card-copy">USB power-off is skipped when USB storage is mounted or a USB network adapter is present.</p>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-panel" data-panel="presets">
             <div class="settings-card">
               <div class="settings-card-head">
                 <div>
-                  <h3 class="settings-card-title">Save Current Preset</h3>
-                  <p class="settings-card-copy">Capture the live Apertar setup into the same preset format used by the native UI.</p>
+                  <h3 class="settings-card-title">Config file</h3>
+                  <p class="settings-card-copy">Edit the hardware, display, input, media, and IMU config file used by ApertarCore and the native UI.</p>
                 </div>
-              </div>
-              <div class="settings-field-grid">
-                <div class="field-stack field-span-2">
-                  <label class="input-label" for="savePresetNameInput">Preset Name</label>
-                  <input class="settings-input" id="savePresetNameInput" type="text" placeholder="Preset Name" maxlength="64" />
-                </div>
-              </div>
-              <div class="settings-action-row">
-                <button class="primary-button" id="saveCurrentPresetButton" type="button">Save Current Preset</button>
-                <span class="subtle-note">Saved presets appear here and in the camera UI preset library.</span>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Preset Library</h3>
-                  <p class="settings-card-copy">Download camera presets saved on the Apertar system and share them anywhere.</p>
-                </div>
-                <div class="online-pill" id="settingsPresetCountPill">0</div>
-              </div>
-              <div class="settings-action-row">
-                <button class="primary-button" id="importPresetButton" type="button">Import Presets</button>
-                <button class="secondary-button" id="refreshPresetsButton" type="button">Refresh Library</button>
-                <span class="subtle-note">These are the same preset files used by the native UI.</span>
-              </div>
-              <input id="presetImportInput" type="file" accept=".apertar-preset.json,application/json" multiple style="display:none;" />
-              <div class="preset-list" id="settingsPresetList">
-                <div class="preset-empty">Presets saved on the camera appear here.</div>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-panel" data-panel="controls">
-            <div class="settings-card" data-search="gpio in gpio out button switch encoder rotary knob pin tally led">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Controls</h3>
-                  <p class="settings-card-copy">Choose what each button, switch, knob and pin does, for the GPIO and the I2C devices Core finds. Core applies a saved change at once; during a take, when it ends.</p>
-                </div>
-                <div class="online-pill" id="controlsStatePill">Not Loaded</div>
+                <div class="online-pill" id="settingsConfigStatePill">Not Loaded</div>
               </div>
 
-              <div class="config-issues" id="controlsMessage" hidden></div>
-              <div class="config-issues info" id="controlsPending" hidden></div>
-              <div class="controls-listen-note" id="controlsListenNote" hidden></div>
-              <div id="controlsRows"></div>
-              <div class="controls-review" id="controlsReview" hidden></div>
+              <div class="config-meta-grid">
+                <div class="config-meta-tile">
+                  <div class="config-meta-label">Path</div>
+                  <div class="config-meta-value" id="settingsConfigPathValue">/home/pi/apertar-hardware.conf</div>
+                </div>
+                <div class="config-meta-tile">
+                  <div class="config-meta-label">Status</div>
+                  <div class="config-meta-value" id="settingsConfigMetaValue">Open Config to load</div>
+                </div>
+              </div>
+
+              <div class="config-tools">
+                <label class="field-stack">
+                  <span class="input-label">Saved versions</span>
+                  <select class="settings-select" id="configHistorySelect"><option value="">Load an earlier version…</option></select>
+                </label>
+              </div>
+
+              <div class="field-stack">
+                <span class="input-label">Config File</span>
+                <div class="config-editor-wrap">
+                  <pre class="config-gutter" id="settingsConfigGutter" aria-hidden="true">1</pre>
+                  <textarea class="settings-input config-editor" id="settingsConfigEditor" spellcheck="false" wrap="off" placeholder="Loading Apertar config..." aria-label="Config file"></textarea>
+                </div>
+              </div>
+
+              <div class="config-issues" id="settingsConfigIssues" hidden></div>
+              <div class="config-diff" id="settingsConfigDiff" hidden></div>
 
               <div class="settings-action-row">
-                <button class="secondary-button" id="reloadControlsButton" type="button">Reload</button>
-                <button class="secondary-button" id="listenControlsButton" type="button">Listen</button>
-                <button class="secondary-button" id="undoControlsButton" type="button">Undo last save</button>
-                <button class="primary-button" id="saveControlsButton" type="button" disabled>Save Controls</button>
-                <span class="subtle-note">Saved changes are checked first, kept in the file's history, and applied at once.</span>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Value Lists</h3>
-                </div>
-              </div>
-              <div class="field-stack" id="settingsValueLists"></div>
-              <!-- Speed Ramp, under the frame-rate list (renderValueListsEditor puts it after the Frame Rate row). -->
-              <div class="field-stack value-list-row speed-ramp-block" id="settingsSpeedRampCard" data-dual-tie="shared">
-                <span class="input-label">Speed Ramp</span>
-                <span class="subtle-note hidden" id="settingsSpeedRampNote"></span>
-                <div class="pill-grid ladder-pair" id="settingsSpeedRampOptions"></div>
-                <span class="subtle-note">Change the frame rate during a take. The clip keeps the rate it started at, so the faster parts play back as slow motion.</span>
-                <div class="speed-ramp-option">
-                  <span class="input-label">Shutter sync</span>
-                  <div class="pill-grid" id="settingsSpeedRampShutterOptions"></div>
-                  <span class="subtle-note">Angle keeps the motion blur. Exposure keeps the brightness.</span>
-                </div>
-                <div class="speed-ramp-option">
-                  <span class="input-label">Audio (experimental)</span>
-                  <div class="pill-grid" id="settingsSpeedRampAudioOptions"></div>
-                  <span class="subtle-note">The WAV runs in real time. Stretched also writes a _stretched.wav that follows the clip's slow motion, pitch kept.</span>
-                </div>
-                <div class="speed-ramp-option">
-                  <span class="input-label">After the take</span>
-                  <div class="pill-grid" id="settingsSpeedRampAfterOptions"></div>
-                  <span class="subtle-note">Stay: the ramped FPS stays when you stop. Return: back to the FPS you pressed record at (or the start FPS when that one is not available in the mode).</span>
-                </div>
+                <button class="secondary-button" id="reloadConfigButton" type="button">Reload Config</button>
+                <button class="secondary-button" id="checkConfigButton" type="button">Check</button>
+                <button class="primary-button" id="saveConfigButton" type="button" disabled>Save Config</button>
+                <span class="subtle-note">Save shows what changes first. Core applies the hardware sections at once; the camera screen reads display, battery and gyro settings when it restarts.</span>
               </div>
             </div>
           </section>
@@ -7398,74 +7481,6 @@ std::string_view webControlPageHtml()
                   </table>
                 </div>
                 <p class="subtle-note">Writable single-value controls are set here; read-only and array controls are listed for reference; a write-only integer control shows a dash. The Calibrate button control is on the Calibration card.</p>
-              </div>
-            </div>
-          </section>
-
-          <section class="settings-panel" data-panel="config">
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Hardware</h3>
-                  <p class="settings-card-copy">The devices Apertar can use: whether each one is detected, and its settings. Core applies saved settings at once; the camera screen and automount read theirs when they restart.</p>
-                </div>
-                <div class="online-pill" id="hardwareStatePill">Not Loaded</div>
-              </div>
-
-              <div class="config-issues" id="hardwareMessage" hidden></div>
-              <div class="config-issues info" id="hardwarePending" hidden></div>
-              <div id="hardwareDevices"></div>
-
-              <div class="settings-action-row">
-                <button class="secondary-button" id="reloadHardwareButton" type="button">Reload</button>
-                <button class="primary-button" id="saveHardwareButton" type="button" disabled>Save Hardware</button>
-                <span class="subtle-note">The text editor below shows the same file.</span>
-              </div>
-            </div>
-
-            <div class="settings-card">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Apertar Config</h3>
-                  <p class="settings-card-copy">Edit the hardware, display, input, media, and IMU config file used by ApertarCore and the native UI.</p>
-                </div>
-                <div class="online-pill" id="settingsConfigStatePill">Not Loaded</div>
-              </div>
-
-              <div class="config-meta-grid">
-                <div class="config-meta-tile">
-                  <div class="config-meta-label">Path</div>
-                  <div class="config-meta-value" id="settingsConfigPathValue">/home/pi/apertar-hardware.conf</div>
-                </div>
-                <div class="config-meta-tile">
-                  <div class="config-meta-label">Status</div>
-                  <div class="config-meta-value" id="settingsConfigMetaValue">Open Config to load</div>
-                </div>
-              </div>
-
-              <div class="config-tools">
-                <label class="field-stack">
-                  <span class="input-label">Saved versions</span>
-                  <select class="settings-select" id="configHistorySelect"><option value="">Load an earlier version…</option></select>
-                </label>
-              </div>
-
-              <div class="field-stack">
-                <span class="input-label">Config File</span>
-                <div class="config-editor-wrap">
-                  <pre class="config-gutter" id="settingsConfigGutter" aria-hidden="true">1</pre>
-                  <textarea class="settings-input config-editor" id="settingsConfigEditor" spellcheck="false" wrap="off" placeholder="Loading Apertar config..." aria-label="Config file"></textarea>
-                </div>
-              </div>
-
-              <div class="config-issues" id="settingsConfigIssues" hidden></div>
-              <div class="config-diff" id="settingsConfigDiff" hidden></div>
-
-              <div class="settings-action-row">
-                <button class="secondary-button" id="reloadConfigButton" type="button">Reload Config</button>
-                <button class="secondary-button" id="checkConfigButton" type="button">Check</button>
-                <button class="primary-button" id="saveConfigButton" type="button" disabled>Save Config</button>
-                <span class="subtle-note">Save shows what changes first. Core applies the hardware sections at once; the camera screen reads display, battery and gyro settings when it restarts.</span>
               </div>
             </div>
           </section>
@@ -7856,53 +7871,57 @@ std::string_view webControlPageHtml()
       systemDrive: { title: "System Drive", section: "Info" },
     };
     const settingsPanelMeta = {
+      favorites: {
+        title: "Favorites",
+        copy: "Manage your Quick Access favorites",
+      },
       record: {
         title: "Record",
-        copy: "Still mode, recording format, timecode, and capture setup.",
+        copy: "What a take records and how",
       },
       modes: {
         title: "Modes",
-        copy: "The sensor modes the camera offers, and Dynamic resolution, which picks one by FPS.",
+        copy: "Sensor modes and Dynamic resolution",
       },
-      favorites: {
-        title: "Favorites",
-        copy: "Manage the same quick access favorites list used by the on-device UI.",
+      steps: {
+        title: "Dial steps",
+        copy: "The values the dials and pills step through",
       },
       monitoring: {
         title: "Monitoring",
-        copy: "Configure live preview routing, monitoring tools, and overlays.",
+        copy: "Preview, external monitor and the screen",
       },
       audio: {
         title: "Audio",
-        copy: "Audio capture, monitoring, device routing, and level control.",
-      },
-      system: {
-        title: "System",
-        copy: "UI orientation, controls transparency, date and time, battery, thermal, and power actions.",
-      },
-      power: {
-        title: "Media",
-        copy: "Mounted recording media, eject, format, and write speed tools.",
-      },
-      presets: {
-        title: "Presets",
-        copy: "Download the same preset files saved by the native camera UI.",
-      },
-      controls: {
-        title: "Controls",
-        copy: "What each button, knob and pin does.",
+        copy: "Inputs and levels",
       },
       lens: {
         title: "Lens",
-        copy: "Pinefeat CEF168 lens adapter: iris, focus, calibration and saved lenses.",
+        copy: "Lens adapter, iris and focus",
       },
-      config: {
-        title: "Config",
-        copy: "Edit the Apertar hardware and display config file.",
+      media: {
+        title: "Media",
+        copy: "Recording drives",
+      },
+      power: {
+        title: "Power",
+        copy: "Battery, standby and shutdown",
+      },
+      hardware: {
+        title: "Hardware",
+        copy: "Devices Core finds and what each button, knob and pin does",
+      },
+      presets: {
+        title: "Presets",
+        copy: "Saved camera setups",
+      },
+      system: {
+        title: "System",
+        copy: "Clock, performance, heat, boot and the config file",
       },
       info: {
         title: "Info",
-        copy: "Capture summary and Raspberry Pi telemetry.",
+        copy: "Camera, board and drives",
       },
     };
 
@@ -10240,7 +10259,6 @@ std::string_view webControlPageHtml()
       if (signature === state.valueListsSignature || typing)
         return;
       state.valueListsSignature = signature;
-      const rampBlock = document.getElementById("settingsSpeedRampCard");   // held across the redraw, put back after Frame Rate
       container.innerHTML = "";
       for (const list of valueListDefinitions) {
         const steps = (ui[list.steps] || []).map(Number);
@@ -10382,8 +10400,6 @@ std::string_view webControlPageHtml()
           row.appendChild(flickerNote);
         }
         container.appendChild(row);
-        if (list.name === "fps" && rampBlock)
-          container.appendChild(rampBlock);
       }
     }
 
@@ -11204,6 +11220,12 @@ std::string_view webControlPageHtml()
       return steps[index];
     }
 
+    // The operator's Record format (Core's record_format); recording_format is the format running now, which a Dynamic
+    // resolution step may change. Older Core builds send only recording_format.
+    function operatorRecordFormatLabel(snapshot) {
+      return recordingFormatLabel(snapshot && (snapshot.record_format || snapshot.recording_format));
+    }
+
     function recordingFormatLabel(formatValue) {
       const normalized = String(formatValue || "").toLowerCase();
       if (normalized === "prores")
@@ -11861,29 +11883,6 @@ std::string_view webControlPageHtml()
       };
     }
 
-    function moveSettingsCards(panel, ids, beforeNode) {
-      if (!panel)
-        return;
-      const fragment = document.createDocumentFragment();
-      ids.forEach((id) => {
-        const card = document.getElementById(id);
-        if (card)
-          fragment.appendChild(card);
-      });
-      panel.insertBefore(fragment, beforeNode || null);
-    }
-
-    function arrangeSettingsPanels() {
-      const systemPanel = document.querySelector('.settings-panel[data-panel="system"]');
-      const mediaPanel = document.querySelector('.settings-panel[data-panel="power"]');
-      moveSettingsCards(mediaPanel, ["settingsMediaCard", "settingsFormatMediaCard", "settingsMediaSpeedCard"], null);
-      moveSettingsCards(
-        systemPanel,
-        ["settingsBatteryCard", "settingsCustomBatteryCard", "settingsBatteryInfoCard", "settingsAutoPowerOffCard"],
-        document.getElementById("settingsThermalCard") || document.getElementById("settingsPowerActionsCard")
-      );
-    }
-
     function setSettingsOpen(open) {
       state.settingsOpen = !!open;
       if (state.settingsOpen && state.mediaBrowserOpen)
@@ -11929,6 +11928,9 @@ std::string_view webControlPageHtml()
     }
 
     function setSettingsPanel(panelName) {
+      // Names from before the tabs were regrouped: Controls and Config became Hardware, the old Media tab "power" is Media.
+      const legacyPanels = { controls: "hardware", config: "hardware" };
+      panelName = legacyPanels[panelName] || panelName;
       const normalized = settingsPanelMeta[panelName] ? panelName : "record";
       state.activeSettingsPanel = normalized;
 
@@ -11947,13 +11949,11 @@ std::string_view webControlPageHtml()
         fetchPresetLibrary(true);
       if (normalized === "system" && !bootConfigDirty() && !bootConfigBusy())
         void loadBootConfig(true);
-      if (normalized === "controls" && !controlsDirty())
-        void loadControls(true);
       if (normalized === "lens" && state.settingsOpen)
         void lensRefresh();
-      if (normalized === "config" && !state.configDirty)
+      if ((normalized === "system" || normalized === "hardware") && !state.configDirty)
         fetchConfigFile(true);
-      if (normalized === "config" && !controlsDirty() && !hardwareDirty())
+      if (normalized === "hardware" && !controlsDirty() && !hardwareDirty())
         void loadControls(true);
       if (normalized === "record" && state.snapshot)
         window.requestAnimationFrame(() => drawImuAxisVisual(state.snapshot.imu || {}));
@@ -12920,7 +12920,7 @@ std::string_view webControlPageHtml()
               }, true));
             }
             card.appendChild(grid);
-            card.appendChild(createFavoriteSelectBlock("Record Format", recordFormatText, availableRecordFormatOptions(snapshot), recordFormatText, async (value) => {
+            card.appendChild(createFavoriteSelectBlock("Record Format", operatorRecordFormatLabel(snapshot), availableRecordFormatOptions(snapshot), operatorRecordFormatLabel(snapshot), async (value) => {
               const formatValue = recordingFormatCommandValue(value);
               await dispatchFavoriteCommand({ cmd: "set_record_format", value: formatValue });
               if (formatValue === "prores")
@@ -16224,6 +16224,8 @@ std::string_view webControlPageHtml()
           break;
         case "set_record_format":
           snapshot.recording_format = recordingFormatCommandValue(payload.value);
+          if (typeof snapshot.record_format === "string")
+            snapshot.record_format = snapshot.recording_format;
           snapshot.capture.codec = captureCodecLabel(snapshot.recording_format);
           if (fixedTenBitRecordingFormat(snapshot.recording_format, snapshot))
             snapshot.raw_bit_depth = 10;
@@ -17792,7 +17794,7 @@ std::string_view webControlPageHtml()
       setText("whiteBalanceValue", whiteBalanceLabel);
       setText("settingsRecordResolutionLabel", h264RecordFormat ? processedVideoSizeLabel(recordFormatText) : "Resolution");
       setText("settingsRecordCropLabel", h264RecordFormat ? processedVideoCropLabel(recordFormatText) : "Crop mode");
-      setText("settingsRecordFormatValue", recordFormatText);
+      setText("settingsRecordFormatValue", operatorRecordFormatLabel(snapshot));
       document.getElementById("settingsProresColorField").classList.toggle("hidden", snapshot.recording_format !== "prores" || stillModeEnabled);
       setFormValue("settingsProresColorSelect", snapshot.prores_color_profile || "standard");
       setElementDisabled("settingsProresColorSelect", isRecording || !!snapshot.timelapse_active);
@@ -18449,7 +18451,7 @@ std::string_view webControlPageHtml()
         }
       }, 3);
 
-      buildOptionButtons("settingsRecordFormatOptions", availableRecordFormatOptions(snapshot), recordFormatText, async (value) => {
+      buildOptionButtons("settingsRecordFormatOptions", availableRecordFormatOptions(snapshot), operatorRecordFormatLabel(snapshot), async (value) => {
         try {
           const formatValue = recordingFormatCommandValue(value);
           await sendCommand({ cmd: "set_record_format", value: formatValue });
@@ -24421,7 +24423,6 @@ std::string_view webControlPageHtml()
     }
 
     function installInteractions() {
-      arrangeSettingsPanels();
 
       document.getElementById("recordButton").addEventListener("click", toggleRecord);
       ["paneRecButton0", "paneRecButton1"].forEach((id) => {
