@@ -9583,7 +9583,8 @@ std::string_view webControlPageHtml()
       item.appendChild(controls);
       if (step.over_measured === true)
         item.appendChild(createDomElement("div", "ladder-row-warn",
-          "Above the measured " + (Number(step.up_to_suggested) || 0) + " fps: expect dropped frames."));
+          (Number(step.up_to_suggested) > 0 ? "Above the measured " + Number(step.up_to_suggested) + " fps"
+            : "Measured to drop frames at every fps") + ": expect dropped frames."));
       return item;
     }
 
