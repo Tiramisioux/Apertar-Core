@@ -1867,6 +1867,78 @@ std::string_view webControlPageHtml()
       padding-left: 12px;
     }
 
+    /* Levers: each a name, On/Off pills, the best position, what it does and what a flip gains. Wraps on a phone. */
+    .ladder-levers {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .ladder-lever {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      min-width: 0;
+    }
+
+    .ladder-lever-head {
+      flex: 1 1 160px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .ladder-lever-name {
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .ladder-lever-best {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .ladder-lever-best.off-best {
+      color: #fbbf24;
+      font-weight: 700;
+    }
+
+    .ladder-lever .pill-grid {
+      flex: 0 1 160px;
+      min-width: 0;
+    }
+
+    .ladder-lever-info {
+      flex: 1 1 100%;
+      font-size: 13px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    .ladder-lever-gain {
+      flex: 1 1 100%;
+      font-size: 13px;
+      color: #4ade80;
+      overflow-wrap: anywhere;
+    }
+
+    .ladder-chip {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid #f59e0b;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fbbf24;
+    }
+
     .ladder-row-warn {
       flex: 1 1 100%;
       font-size: 13px;
@@ -5972,7 +6044,7 @@ std::string_view webControlPageHtml()
               </div>
               <div class="field-stack ladder-dim">
                 <span class="input-label">During a take</span>
-                <span class="ladder-row-range">FPS stops at the running resolution's limit. Resolutions change between takes only, with a short preview blink.</span>
+                <span class="ladder-row-range">FPS stops at the running resolution's sensor limit; the measured limits only choose the resolution. Resolutions change between takes only, with a short preview blink.</span>
               </div>
               <div class="field-stack ladder-dim">
                 <div class="ladder-list-head">
@@ -5984,6 +6056,7 @@ std::string_view webControlPageHtml()
                   <button type="button" class="ladder-add" id="settingsModeLadderReset">Reset to suggested</button>
                 </div>
                 <div class="subtle-note hidden" id="settingsModeLadderEditNote"></div>
+                <div class="ladder-levers hidden" id="settingsModeLadderLevers"></div>
                 <div class="ladder-list" id="settingsModeLadderList"></div>
               </div>
               <div class="field-stack ladder-dim">
@@ -8623,11 +8696,14 @@ std::string_view webControlPageHtml()
           : fpsPresets.filter((value) => value <= 60.0005));
       const takeMax = snapshot && snapshot.recording && snapshot.ladder_active ? Number(snapshot.fps_take_max) || 0 : 0;
       const coreMax = takeMax > 0 ? takeMax : (Number(snapshot && snapshot.fps_max) || 0);
+      // Dynamic resolution on and no take: fps_max is the highest sensor ceiling of its steps, and the mode that runs
+      // an FPS is picked by Core, so the current mode's own clamps below must not refuse an FPS.
+      const ladderPicks = !(takeMax > 0) && coreMax > 0 && !!snapshot && snapshot.ladder_active === true;
       let max = coreMax > 0 ? coreMax : maximumSupportedFpsForSnapshot(snapshot);
       const h264MaxFps = Number(snapshot && snapshot.recording_capabilities && snapshot.recording_capabilities.h264_max_fps) || 0;
       if (processedVideoRecordFormatForSnapshot(snapshot) && h264MaxFps > 0)
         max = Math.min(max, h264MaxFps);
-      if (!stillCaptureForSnapshot(snapshot) && sensorLower.indexOf("imx477") !== -1
+      if (!ladderPicks && !stillCaptureForSnapshot(snapshot) && sensorLower.indexOf("imx477") !== -1
           && recordingFormatLabel(snapshot && snapshot.recording_format) === "CinemaDNG"
           && String(snapshot && snapshot.cdng_compression || "none") === "none") {
         const normalized = normalizedResolutionForSnapshot(
@@ -8639,7 +8715,9 @@ std::string_view webControlPageHtml()
         const height = parts.length === 2 ? Number(parts[1]) || Number(snapshot.height) : Number(snapshot.height);
         max = Math.min(max, imx477MaximumUncompressedFps(width, height, snapshot && snapshot.raw_bit_depth));
       }
-      if (isLosslessImx585Snapshot(snapshot)) {
+      if (ladderPicks) {
+        // No clamp: see above.
+      } else if (isLosslessImx585Snapshot(snapshot)) {
         // Core's fps_max already holds the IMX585 lossless ceiling (the mode's maximum, or the
         // APERTAR_LOSSLESS_FPS_LIMIT override); no fixed 30 here.
       } else if (isLosslessFourKSnapshot(snapshot))
@@ -9072,9 +9150,9 @@ std::string_view webControlPageHtml()
     }
 
     // The resolution (1-based) that runs an FPS: the first whose top reaches it (Core's ladder_tops).
+    // Above every threshold it is the top step (ladderPillInfo): a threshold chooses a mode, it never refuses an FPS.
     function ladderResolutionForFps(tops, fps) {
-      const index = tops.findIndex((top) => top > 0 && top >= fps - 0.0005);
-      return index >= 0 ? index + 1 : tops.indexOf(Math.max(...tops)) + 1;
+      return ladderPillInfo(tops, fps).resolution;
     }
 
     function fpsStopToastText(snapshot, accepted) {
@@ -9212,6 +9290,50 @@ std::string_view webControlPageHtml()
           options.push({ value: entry.value, label: entry.label });
       });
       return options;
+    }
+
+    // The levers Core names (reply `levers`): only well-formed ones; an older Core sends none and the bar stays hidden.
+    function ladderLeversFrom(server) {
+      const levers = server && Array.isArray(server.levers) ? server.levers : [];
+      return levers.filter((lever) => lever && typeof lever.name === "string" && typeof lever.on === "boolean"
+        && lever.set_on && typeof lever.set_on === "object" && lever.set_off && typeof lever.set_off === "object");
+    }
+
+    // What flipping a lever would do to each step's threshold, from the steps' lever_caps:
+    // ["4K Clear HDR 16-bit + Log: 24 → 25", ...]. A step with no entry for the lever, or no change, adds nothing.
+    function ladderLeverGains(lever, steps, nameOf) {
+      const gains = [];
+      steps.forEach((step) => {
+        const caps = step && step.lever_caps && typeof step.lever_caps === "object" ? step.lever_caps : null;
+        const to = caps ? Number(caps[lever.name]) : NaN;
+        const now = Number(step.up_to_suggested);
+        if (Number.isFinite(to) && Number.isFinite(now) && Math.abs(to - now) > 0.0005)
+          gains.push(nameOf(step) + ": " + now + " → " + to);
+      });
+      return gains;
+    }
+
+    // The levers not at their best, in the order Core listed them: the commands Reset to suggested sends.
+    function ladderOptimalCommands(levers) {
+      return levers.filter((lever) => typeof lever.optimal === "boolean" && lever.on !== lever.optimal)
+        .map((lever) => (lever.optimal ? lever.set_on : lever.set_off));
+    }
+
+    // The "15 min only" chip: a step measured for fewer minutes than the target (step or top level, Core's 25).
+    function ladderShortTake(step, server) {
+      const minutes = Number(step && step.minutes);
+      const target = Number(step && step.target_minutes) || Number(server && server.target_minutes) || 0;
+      return minutes > 0 && target > 0 && minutes < target ? { minutes: minutes, target: target } : null;
+    }
+
+    // The resolution (1-based) an FPS runs on and whether it lies above every threshold (then the top step, the one
+    // with the highest threshold, runs it; nothing is refused).
+    function ladderPillInfo(tops, fps) {
+      const index = tops.findIndex((top) => top > 0 && top >= fps - 0.0005);
+      if (index >= 0)
+        return { resolution: index + 1, above: false, top: tops[index] };
+      const best = Math.max(...tops);
+      return { resolution: tops.indexOf(best) + 1, above: best > 0, top: best };
     }
     // ladder-pure end
 
@@ -9431,6 +9553,13 @@ std::string_view webControlPageHtml()
       text.appendChild(createDomElement("div", "ladder-row-meta", Number(step.fps30) > 0
         ? (Number(step.minutes) || 30) + "-minute limit " + Number(step.fps30) + " fps (" + step.basis + "), limited by " + step.wall + "."
         : "Not measured: the sensor's limit."));
+      // Measured for shorter takes than the target: say so (Core's minutes and target_minutes).
+      const shortTake = ladderShortTake(step, state.ladderServer);
+      if (shortTake) {
+        const chip = createDomElement("span", "ladder-chip", shortTake.minutes + " min only");
+        chip.title = "Measured for " + shortTake.minutes + "-minute takes; " + shortTake.target + " minutes not run";
+        text.appendChild(chip);
+      }
       if (step.why)
         text.appendChild(createDomElement("div", "ladder-row-desc", step.why));
       main.appendChild(text);
@@ -9467,7 +9596,90 @@ std::string_view webControlPageHtml()
       setText("settingsModeLadderEditNote", "Stop recording to change the steps.");
       const reset = document.getElementById("settingsModeLadderReset");
       reset.disabled = ladderLocked();
-      reset.onclick = () => void setModeLadder({ modes: ladderModesText(steps, null, true), order: "auto" });
+      reset.onclick = () => void ladderResetToSuggested(steps, ladderLeversFrom(server));
+    }
+
+    // Set the steps to suggested (order auto, every field auto), then each lever not at its best to its best, one
+    // after another, then read the ladder again: the thresholds follow the levers.
+    async function ladderResetToSuggested(steps, levers) {
+      await setModeLadder({ modes: ladderModesText(steps, null, true), order: "auto" });
+      const commands = ladderOptimalCommands(levers);
+      if (commands.length === 0)
+        return;
+      await ladderSendLevers(commands);
+    }
+
+    // Lever commands go out as Core gave them, sequentially; a failure stops the rest and is shown. Then get_mode_ladder.
+    async function ladderSendLevers(commands) {
+      state.ladderSaving = true;
+      renderSensorModes();
+      const cam = state.modesCam;
+      try {
+        for (const command of commands)
+          await sendCommand(Object.assign({}, command));
+        const result = await ladderRequest(Object.assign({ cmd: "get_mode_ladder" }, ladderCameraFields()));
+        applyModeLadder(result.mode_ladder, cam);
+      } catch (error) {
+        showToast(error.message, true);
+        try {
+          const result = await ladderRequest(Object.assign({ cmd: "get_mode_ladder" }, ladderCameraFields()));
+          applyModeLadder(result.mode_ladder, cam);
+        } catch (ignored) { /* the card keeps what it has */ }
+      } finally {
+        state.ladderSaving = false;
+        renderSensorModes();
+        if (!modesIsCam1())
+          renderLadderRows();
+      }
+    }
+
+    // The Levers bar: one block per lever Core names. Hidden for a Core that sends none.
+    function renderLadderLevers(server) {
+      const bar = document.getElementById("settingsModeLadderLevers");
+      if (!bar)
+        return;
+      const levers = ladderLeversFrom(server);
+      bar.classList.toggle("hidden", levers.length === 0);
+      bar.innerHTML = "";
+      if (levers.length === 0)
+        return;
+      const steps = Array.isArray(server.steps) ? server.steps : [];
+      const modes = Array.isArray(server.resolutions) ? server.resolutions : [];
+      const stepName = (step) => {
+        const entry = (typeof step.mode === "string" ? modes.find((rung) => ladderKey(rung) === step.mode) : null) || {};
+        const mode = { width: Number(entry.width), height: Number(entry.height), bits: Number(entry.bits), clear_hdr: entry.clear_hdr === true };
+        return ladderModeName(mode) + (step.log === true ? " + Log" : "");
+      };
+      const locked = ladderLocked();
+      bar.appendChild(createDomElement("span", "input-label", "Levers"));
+      levers.forEach((lever) => {
+        const block = createDomElement("div", "ladder-lever");
+        const head = createDomElement("div", "ladder-lever-head");
+        head.appendChild(createDomElement("div", "ladder-lever-name", String(lever.label || lever.name)));
+        if (typeof lever.optimal === "boolean") {
+          const off = lever.on !== lever.optimal;
+          head.appendChild(createDomElement("div", "ladder-lever-best" + (off ? " off-best" : ""),
+            "Best: " + (lever.optimal ? "on" : "off") + (off ? " (not at its best)" : "")));
+        }
+        block.appendChild(head);
+        const pills = createDomElement("div", "pill-grid two-col");
+        buildOptionButtonsInto(pills, [
+          { label: "Off", value: "off", enabled: !locked },
+          { label: "On", value: "on", enabled: !locked },
+        ], lever.on ? "on" : "off", (value) => {
+          if ((value === "on") !== lever.on)
+            void ladderSendLevers([value === "on" ? lever.set_on : lever.set_off]);
+        }, 2);
+        block.appendChild(pills);
+        const info = [lever.effect, lever.basis].filter((text) => typeof text === "string" && text !== "").join(" ");
+        if (info)
+          block.appendChild(createDomElement("div", "ladder-lever-info", info));
+        const gains = ladderLeverGains(lever, steps, stepName);
+        if (gains.length > 0)
+          block.appendChild(createDomElement("div", "ladder-lever-gain",
+            (lever.on ? "Turning it off: " : "Turning it on: ") + gains.join("; ")));
+        bar.appendChild(block);
+      });
     }
 
     // Rebuilt only here: after Core's answer arrives. The 1 s poll never rebuilds them.
@@ -9479,6 +9691,7 @@ std::string_view webControlPageHtml()
       list.innerHTML = "";
       const server = state.ladderServer;
       renderLadderOrder(server);
+      renderLadderLevers(server);
       if (!server) {
         list.appendChild(createDomElement("div", "preset-empty", state.ladderError || "Loading Dynamic resolution…"));
         return;
@@ -17953,6 +18166,10 @@ std::string_view webControlPageHtml()
           if (!fpsEntries[index])
             return;
           const resolution = fpsResolution(fpsEntries[index].value);
+          // Above every threshold the top step runs it: the pill says so, it is not refused.
+          const pillInfo = ladderPillInfo(ladderTops, Number(fpsEntries[index].value));
+          if (pillInfo.above && !isRecording)
+            button.title = "Above the " + pillInfo.top + " fps measured: runs on Resolution " + pillInfo.resolution + ", the top step.";
           button.classList.toggle("ladder-switch", !button.classList.contains("active") && resolution !== ladderCurrent);
           button.appendChild(createDomElement("span", "pill-sub", "Resolution " + resolution));
           const ladder0 = ladderServerFor("cam0");
