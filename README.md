@@ -396,6 +396,18 @@ sudo visudo -cf /etc/sudoers.d/apertar-media-trim
 sudo -n /usr/local/libexec/apertar-media-trim /media/RAW
 ```
 
+### Back up the SD card
+
+The button "Back up SD card" (Settings, Hardware, SD Card Backup) saves a compressed image of the system card on the recording drive, the way CineMate makes its card images: `dd` copies the whole card, PiShrink shrinks the image, `xz` compresses it. The result is `Apertar_SD_<YYYYmmdd_HHMMSS>.img.xz` in `/media/RAW`; the raw image is removed when the compression is done. While the backup runs the card is read and the recording drive is written, so recording, still captures, format and eject wait until it finishes or is cancelled, and the card needs free space for the raw image (card size plus 1 GiB). A 64 GB card takes about 20 to 40 minutes. The WebUI shows the phase, a progress bar and the elapsed time; Cancel removes the partial files. The state reports `sd_backup` (`state`, `bytes_done`, `bytes_total`, `started_ms`, `elapsed_ms`, `path`, `size`, `error`); the socket and HTTP commands are `start_sd_backup` and `cancel_sd_backup`.
+
+```bash
+sudo install -m 0755 -o root -g root ~/ApertarCore/scripts/apertar-sd-backup /usr/local/libexec/apertar-sd-backup
+sudo install -m 0440 ~/ApertarCore/config/apertar-sd-backup.sudoers /etc/sudoers.d/apertar-sd-backup
+sudo visudo -cf /etc/sudoers.d/apertar-sd-backup
+```
+
+PiShrink and xz are installed under [System tools](#system-tools).
+
 ### Preview temporal denoise
 
 The preview (HDMI, touch UI, WebUI, peaking, zebra) comes from the ISP, which blends every frame with the previous one (temporal denoise, `tdn` in the tuning file's `rpi.denoise`). It is on by default, as in Apertar 1.6.0: the tuning file is loaded as it is. Switching it off removes the most expensive step of the ISP back end while the camera records raw. The recorded DNGs are the raw sensor frames and do not change either way; spatial denoise stays on. H.264 and ProRes record the ISP output, so with those formats Core always loads the tuning file as it is and the switch has no effect; changing the record format restarts the pipeline on the right file. Photos are developed from the raw frame, so photo mode follows the switch.
