@@ -71,7 +71,7 @@ inline constexpr Cell kCells[] = {
     { Kind::Nvme, Board::Pi5, 3840, 2160, false, 10, false, "lossless_jpeg", 44, 2, 0, Label::Measured, Group::Encoder,
       "lossless 45 held a 60-s probe; 15-minute takes at 45 and 44 filled the buffer at 66 s and 179 s" },
     { Kind::Nvme, Board::Pi5, 1920, 1080, false, 10, false, "lossless_jpeg", 60, kTargetMinutes, 0, Label::Probable, Group::Sensor,
-      "follows the 2K 12-bit row" },
+      "follows the HD 12-bit row" },
     { Kind::Nvme, Board::Pi5, 3840, 2160, true, 16, true, "none", 25, 30, 0, Label::Measured, Group::BackEnd,
       "25 fps held 30 minutes (560 GB, drive 37 -> 71 C) and 15 minutes from a hot start (47 C), 311 MB/s; 24 held "
       "15 minutes; above 25 the back end drops (28 held 5 s, 30 held 2 s)" },
@@ -99,7 +99,7 @@ inline constexpr Cell kCells[] = {
     { Kind::UsbSsd, Board::Pi5, 3840, 2160, false, 10, false, "lossless_jpeg", 20, kTargetMinutes, 0, Label::Derived, Group::Drive,
       "frame size over the drive's speed" },
     { Kind::UsbSsd, Board::Pi5, 1920, 1080, false, 10, false, "lossless_jpeg", 48, kTargetMinutes, 0, Label::Probable, Group::Drive,
-      "follows the 2K 12-bit row" },
+      "follows the HD 12-bit row" },
     { Kind::UsbSsd, Board::Pi5, 3840, 2160, true, 16, true, "lossless_jpeg", 8, kTargetMinutes, 0, Label::Derived, Group::Drive,
       "the Clear HDR 16-bit row less the Log gain" },
     { Kind::UsbSsd, Board::Pi5, 2880, 2160, false, 12, false, "lossless_jpeg", 24, kTargetMinutes, 0, Label::Derived, Group::Drive,
@@ -343,11 +343,11 @@ inline bool cardNearlyFull(const Context &context)
     return context.storage == Kind::Nvme && context.fillFraction > 0.94;
 }
 
-// The words the screens use for a mode and a drive: "4K Clear HDR 16-bit", "2K SDR 12-bit", "2880x2160 SDR 12-bit".
+// The words the screens use for a mode and a drive: "4K Clear HDR 16-bit", "HD SDR 12-bit", "2880x2160 SDR 12-bit".
 inline std::string modeName(const Mode &mode)
 {
     const std::string size = mode.width == 3840 && mode.height == 2160 ? "4K"
-        : mode.width == 1920 && mode.height == 1080 ? "2K"
+        : mode.width == 1920 && mode.height == 1080 ? "HD"
         : std::to_string(mode.width) + "x" + std::to_string(mode.height);
     return size + (mode.hdr ? " Clear HDR " : " SDR ") + std::to_string(mode.bits) + "-bit";
 }

@@ -12394,7 +12394,7 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
         out.limitWhy += " " + sustained::modeName(mode) + (cap.row.cell && cap.row.cell->log ? " + Log" : "") +
                         " drops frames at every fps tried (" + sustained::labelName(cap.row.label) + "): dropped frames are likely.";
     if (out.dynresTdnRestore && ladderActiveForLocked(out))
-        out.limitWhy += " Dynamic resolution turned preview temporal denoise off for this mode; it comes back on in a 2K mode.";
+        out.limitWhy += " Dynamic resolution turned preview temporal denoise off for this mode; it comes back on in an HD mode.";
     if (ladderOverride_ && modeLadder_.enabled)
         out.limitWhy += " You chose this mode: Dynamic resolution waits for the next fps change.";
 }
@@ -12497,7 +12497,7 @@ std::vector<std::pair<ladder::Lever, std::function<void(sustained::Context &)>>>
         v.setOn = "{\"cmd\":\"set_mode_ladder\",\"tdn\":\"off_in_4k\"}";
         v.setOff = "{\"cmd\":\"set_mode_ladder\",\"tdn\":\"keep\"}";
         v.effect = "Preview temporal denoise on drops frames at every rate in an unbinned mode (4K and crops). With this on, "
-                   "Dynamic resolution turns it off for those modes and back on in 2K. "
+                   "Dynamic resolution turns it off for those modes and back on in HD. "
                    "Off: Dynamic resolution leaves denoise as set. With denoise on, 4K modes are skipped.";
         v.basis = "measured";
         const bool tdnOff = modeLadder_.tdnOff;
