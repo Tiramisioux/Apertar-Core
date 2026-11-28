@@ -384,7 +384,7 @@ inline std::string shortOfTargetText(unsigned minutes)
 // The fps in use is above what the table measured for the mode: information, nothing is held back.
 inline std::string aboveMeasuredText(double fps, double measuredFps)
 {
-    return " " + wholeFps(fps) + " fps is above the " + wholeFps(measuredFps) + " fps measured for this mode: expect dropped frames.";
+    return " " + wholeFps(fps) + " fps is above the " + wholeFps(measuredFps) + " fps the limits give for this mode: dropped frames are possible.";
 }
 
 // The one sentence under the fps picker for the running mode (limit_why): what it holds, then what the levers

@@ -362,6 +362,16 @@ int main()
         check(useOrder(c, true) == std::vector<size_t>({ 0, 1 }) && useOrder(c, false) == std::vector<size_t>({ 1, 0 }),
               "useOrder: manual = saved, auto = tryOrder");
 
+        // E5: the threshold only chooses the mode. Above every threshold the highest one runs (the fps is then kept by
+        // CameraController, bounded by the sensor ceiling); a step with threshold 0 and no UPTO is still skipped.
+        c = { cand(3840, 2160, 16, true, 0, 25), cand(3840, 2160, 12, false, 0, 33) };
+        c[0].ceiling = 30;
+        c[1].ceiling = 60;
+        check(chooseMode(c, 50) == 1 && chooseMode(c, 280) == 1 && c[1].cap == 33 && c[1].ceiling == 60,
+              "chooseMode: 50 fps on a ladder topping out at 33 runs the top step; its cap stays 33, its sensor ceiling 60");
+        c = { cand(3840, 2160, 16, true, 0, 0), cand(1920, 1080, 12, false, 0, 33) };
+        check(chooseMode(c, 24) == 1 && chooseMode(c, 50) == 1, "chooseMode: a step with threshold 0 and no UPTO is skipped at every fps");
+
         // The reply: order, the long text, the step fields.
         Ladder l = fromText(true, "3840x2160:16:hdr:25::on,1920x1080:12:sdr", "", false, true);
         std::vector<RungState> st(2);
@@ -378,6 +388,20 @@ int main()
         check(contains(json, "\"compression_set\":\"\",\"compression_suggested\":\"none\",\"compression\":\"none\""),
               "toJson: compression_set, compression_suggested, compression");
         check(contains(toJson(fromText(true, kModes, ""), std::vector<RungState>(3), -1, {}, {}, {}, {}), "\"order\":\"auto\""), "toJson: order auto");
+        {
+            // E6: a step running above its table cap is over_measured without an UPTO.
+            Ladder l1 = fromText(true, "3840x2160:12:sdr", "");
+            RungState st1;
+            st1.usable = true;
+            st1.modeCeiling = 60;
+            StepInfo i1;
+            i1.upToSuggested = 33;
+            i1.overMeasured = true;
+            check(contains(toJson(l1, { st1 }, 0, { i1 }, {}, {}, {}), "\"up_to_set\":0,\"up_to_suggested\":33,\"over_measured\":true"),
+                  "toJson: over_measured when the step runs above its suggested cap");
+            i1.overMeasured = false;
+            check(contains(toJson(l1, { st1 }, 0, { i1 }, {}, {}, {}), "\"over_measured\":false"), "toJson: not over_measured at or under the cap");
+        }
         // enable_mode adds a mode with auto fields.
         std::vector<Rung> list;
         parseModes("3840x2160:12:sdr", list, error);

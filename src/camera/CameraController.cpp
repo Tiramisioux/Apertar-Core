@@ -11756,9 +11756,15 @@ bool CameraController::ladderStepInTake(double fps) const
         return false;
     // Only when the running resolution cannot hold it: a ramp inside the mode's range stays one clip (a ramp down
     // returns to a better resolution after the take, restoreFpsAfterRampLocked).
-    CaptureSettings fields = settings_;
-    fillLadderFieldsLocked(fields);
-    if (fields.fpsTakeMax <= 0.0 || fps <= fields.fpsTakeMax + 0.0001)
+    // The step's threshold (not its sensor ceiling) says whether the running mode is the one for that fps.
+    double runningCap = 0.0;
+    for (const ladder::Candidate &c : candidatesLocked(modeLadder_, settings_))
+        if (c.usable && c.mode.width == settings_.resolution.width && c.mode.height == settings_.resolution.height &&
+            c.mode.bits == settings_.rawBitDepth && c.mode.clearHdr == settings_.clearHdr) {
+            runningCap = c.cap;
+            break;
+        }
+    if (runningCap <= 0.0 || fps <= runningCap + 0.0001)
         return false;
     CaptureSettings probe = settings_;
     probe.fps = fps;
@@ -12037,6 +12043,7 @@ std::vector<ladder::Candidate> CameraController::candidatesLocked(const ladder::
         const std::string compression = ladder::effectiveCompression(c.mode);   // the step's own, else the table's
         const double table = state.usable ? sustained::capFor(stepContext, mode, state.modeCeiling, compression.c_str()).fps : 0.0;
         c.cap = ladder::stepCap(rung, state.usable, state.modeCeiling, table);   // the operator's UPTO, else the table
+        c.ceiling = state.usable ? std::max(state.modeCeiling, 0.0) : 0.0;       // the sensor's limit, which the sanitiser holds
         out.push_back(c);
     }
     return out;
@@ -12050,7 +12057,8 @@ bool CameraController::ladderActiveForLocked(const CaptureSettings &base) const
 }
 
 // Puts the mode for next's FPS into next, before the caller's one apply: the first of the table's order that
-// holds it, else the one that holds the most (fps is then clamped). True when that changes next's mode. Never in a take.
+// reaches it, else the one with the highest threshold (the fps is kept: the table's numbers are information). True when
+// that changes next's mode. Never in a take.
 bool CameraController::ladderRewriteLocked(CaptureSettings &next) const
 {
     if (recording_ || !ladderActiveForLocked(next))
@@ -12078,7 +12086,9 @@ bool CameraController::ladderRewriteLocked(CaptureSettings &next) const
         changed = changed || next.cdngLog != log;
         next.cdngLog = log;
     }
-    next.fps = std::min(next.fps, pick.cap);
+    // The threshold only chose the mode: the asked fps stays, bounded by the mode's own sensor ceiling (the sanitiser's).
+    if (pick.ceiling > 0.0)
+        next.fps = std::min(next.fps, pick.ceiling);
     return changed;
 }
 
@@ -12104,8 +12114,9 @@ bool CameraController::ladderReapplyLocked()
     return false;
 }
 
-// The derived state fields (never persisted): the caps in the table's order as ladder_tops, the highest as
-// fps_max, the running mode's as fps_take_max. fpsMax must already hold the mode's own ceiling.
+// The derived state fields (never persisted): the thresholds in the table's order as ladder_tops; fps_max is the
+// highest sensor ceiling of the usable steps, fps_take_max the running mode's own ceiling (the thresholds only choose
+// the mode, they are not caps). fpsMax must already hold the mode's own ceiling.
 void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
 {
     out.fpsTakeMax = out.fpsMax;
@@ -12131,25 +12142,28 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
         // again, so the FPS choices reach the top of the ladder, not the ceiling of this mode (the encoder stopped at 30, not 33).
         if (modeLadder_.enabled && ladderOverride_ && covered && !recording_ && ladder::chooseMode(candidates, 0.0, modeLadder_.manualOrder) >= 0) {
             for (const ladder::Candidate &c : candidates)
-                out.fpsMax = std::max(out.fpsMax, c.cap);
+                if (c.usable && c.cap > 0.0)
+                    out.fpsMax = std::max(out.fpsMax, c.ceiling);
         }
         return;
     }
     const std::vector<size_t> order = ladder::useOrder(candidates, modeLadder_.manualOrder);
-    double top = 0.0;
+    double top = 0.0, runningCap = 0.0;
     for (size_t k = 0; k < order.size(); ++k) {
         const ladder::Candidate &c = candidates[order[k]];
         out.ladderTops.push_back(c.cap);
-        top = std::max(top, c.cap);
+        if (c.usable && c.cap > 0.0)
+            top = std::max(top, c.ceiling);
         if (!out.ladderRung && c.usable && c.mode.width == out.resolution.width && c.mode.height == out.resolution.height &&
             c.mode.bits == out.rawBitDepth && c.mode.clearHdr == out.clearHdr) {
             out.ladderRung = static_cast<uint32_t>(k + 1);
-            out.fpsTakeMax = c.cap;
+            out.fpsTakeMax = c.ceiling;
+            runningCap = c.cap;
         }
     }
     out.fpsMax = top;
     std::ostringstream cap;
-    cap << out.fpsTakeMax;
+    cap << runningCap;
     out.ladderText = out.ladderRung ? base + " \u00b7 " + compressionLabel(out) + " \u00b7 up to " + cap.str() + " fps"
                                     : base + " \u00b7 " + compressionLabel(out);
 }
@@ -12190,16 +12204,14 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
     out.limitWhy = sustained::whyText(context, mode, cap, ceiling);
     if (ladderActiveForLocked(out)) {   // Dynamic resolution chose this mode: say what held a better one back
         const std::vector<ladder::Candidate> candidates = candidatesLocked(modeLadder_, out);
-        if (recording_ && cap.fps < out.fps - 0.0005) {   // a lever or the storage changed in this take
+        if (recording_ && cap.fps < out.fps - 0.0005) {   // a lever or the storage changed in this take, or the fps runs above the table
             const int pick = ladder::chooseMode(candidates, out.fps, modeLadder_.manualOrder);
             const ladder::Rung &next = pick >= 0 ? candidates[static_cast<size_t>(pick)].mode : rung;
-            if (next.width != rung.width || next.height != rung.height || next.bits != rung.bits || next.clearHdr != rung.clearHdr)
+            if (next.width != rung.width || next.height != rung.height || next.bits != rung.bits || next.clearHdr != rung.clearHdr) {
                 out.limitWhy = "The limits changed: the camera switches to " + sustained::modeName(limitModeLocked(next)) +
                                " after this take.";
-            else
-                out.limitWhy = "The limits changed: " + sustained::modeName(mode) + " holds " + sustained::wholeFps(cap.fps) +
-                               " fps now. The camera sets that rate after this take.";
-            return;
+                return;
+            }
         }
         const ladder::Candidate *best = nullptr;   // the mode ranked before this one that came closest
         double top = 0.0;
@@ -12227,6 +12239,8 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
             out.limitWhy = sustained::steppedDownText(context, out.fps, mode, bestMode, bestCap);
         }
     }
+    if (cap.row.found && cap.fps > 0.0 && out.fps > cap.fps + 0.0005)   // information, not a limit: the fps is the operator's
+        out.limitWhy += sustained::aboveMeasuredText(out.fps, cap.fps);
     if (out.dynresTdnRestore && ladderActiveForLocked(out))
         out.limitWhy += " Dynamic resolution turned preview temporal denoise off for this mode; it comes back on in a 2K mode.";
     if (ladderOverride_ && modeLadder_.enabled)
@@ -12353,6 +12367,9 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         step.compressionSuggested = ladder::effectiveCompression(table);
         step.logAvailable = cdngLogAvailable(settings_.recordingFormat);
         step.logEffective = stepContext.log && step.logAvailable;
+        const bool runningStep = c.usable && c.mode.width == settings_.resolution.width && c.mode.height == settings_.resolution.height &&
+            c.mode.bits == settings_.rawBitDepth && c.mode.clearHdr == settings_.clearHdr;
+        step.overMeasured = runningStep && cap.row.found && settings_.fps > step.upToSuggested + 0.0005;   // running above the table's step
         step.neverUsed = !c.usable || c.cap <= 0.0 || c.cap <= reached + 0.0005;
         step.why = c.usable ? sustained::whyText(stepContext, limitMode, cap, state.modeCeiling)
                             : sustained::modeName(limitMode) + " cannot run in this format; it is skipped.";

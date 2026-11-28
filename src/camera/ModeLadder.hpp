@@ -253,6 +253,7 @@ struct StepInfo {
     std::string compressionSuggested;         // the table cell's compression
     bool logEffective = false;                // Log in this step: the step's own, else the camera's
     bool logAvailable = false;                // the format can carry Log
+    bool overMeasured = false;                // the step runs above the table's cap now (an UPTO above it is flagged by the step's own fields)
 };
 
 // The get_mode_ladder / set_mode_ladder reply. running = 0-based rung index, -1 = off the ladder. info = one entry
@@ -322,7 +323,7 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
                ",\"why\":" + quote(info[i].why) +
                ",\"mode\":" + quote(modeKey(r)) +
                ",\"up_to_set\":" + number(r.upTo > 0.0 ? r.upTo : 0.0) + ",\"up_to_suggested\":" + number(info[i].upToSuggested) +
-               ",\"over_measured\":" + (r.upTo > 0.0 && r.upTo > info[i].upToSuggested + 0.0005 ? "true" : "false") +
+               ",\"over_measured\":" + (info[i].overMeasured || (r.upTo > 0.0 && r.upTo > info[i].upToSuggested + 0.0005) ? "true" : "false") +
                ",\"compression_set\":" + quote(r.compressionSet) + ",\"compression_suggested\":" + quote(info[i].compressionSuggested) +
                ",\"compression\":" + quote(effectiveCompression(r)) + ",\"ceilings\":" + ceilings(s[i]) +
                ",\"log_set\":\"" + logSet + "\",\"log\":" + (info[i].logEffective ? "true" : "false") +
@@ -434,7 +435,8 @@ struct Candidate {
     Rung mode;
     bool usable = false;    // the sanitiser keeps it in the current format
     bool crop = false;      // it reads a smaller window of the sensor than the full frame
-    double cap = 0.0;       // the highest fps it serves, a step of SustainedFps.hpp; 0 = not used
+    double cap = 0.0;       // the threshold: the fps up to which it is the mode chosen (its UPTO, else the table's step); 0 = not used. It chooses the mode, it never limits the fps
+    double ceiling = 0.0;   // the sensor's own fps ceiling for it in its compression (the sanitiser's); 0 = not usable
 };
 
 // What a step serves: its UPTO when the operator set one, bounded by the mode's own ceiling in the step's compression
@@ -491,8 +493,8 @@ inline std::vector<size_t> useOrder(const std::vector<Candidate> &c, bool manual
     return order;
 }
 
-// The first usable mode in that order whose cap reaches targetFps (upper bound inclusive). If none does, the
-// usable mode with the highest cap (the first of equals). An index into the candidates; -1 when none is usable.
+// The first usable mode in that order whose threshold reaches targetFps (upper bound inclusive). If none does, the
+// usable mode with the highest threshold (the first of equals); the fps is then kept, not clamped to it. An index into the candidates; -1 when none is usable.
 inline int chooseMode(const std::vector<Candidate> &c, double targetFps, bool manualOrder = false)
 {
     int best = -1;

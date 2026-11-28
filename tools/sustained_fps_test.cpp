@@ -391,7 +391,7 @@ int main()
                   same(cell(nvme(), k4kHdr16, nullptr).fps30, 23.0) && cell(nvme(), k4kHdr16, nullptr).minutes == 15,
               "4K Clear HDR 12-bit 24 (15 minutes), 4K SDR 10-bit 44 (2 minutes), 4K Clear HDR 16-bit 23 (15 minutes) as before");
         check(shortOfTargetText(15) == " 25 minutes not run." && shortOfTargetText(25).empty() && shortOfTargetText(29).empty() &&
-                  aboveMeasuredText(50.0, 33.0) == " 50 fps is above the 33 fps measured for this mode: expect dropped frames.",
+                  aboveMeasuredText(50.0, 33.0) == " 50 fps is above the 33 fps the limits give for this mode: dropped frames are possible.",
               "the 25-minute flag and the above-measured sentence");
         const auto why = [](const Context &c, const Mode &m, double ceiling, const char *compression) {
             return whyText(c, m, capFor(c, m, ceiling, compression), ceiling);
