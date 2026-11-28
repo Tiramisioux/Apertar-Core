@@ -83,8 +83,8 @@ int main()
                   hdr.minutes == 15 && same(hdr.fpsShort, 25.0),
               "NVMe 4K Clear HDR 16-bit: measured for 15 minutes (25 for short takes), back end, uncompressed");
         const Limit sdr = limitFor(nvme(), k4kSdr12);
-        check(sdr.label == Label::Measured && sdr.minutes == 5 && sdr.group == Group::Encoder && !std::strcmp(sdr.compression, "lossless_jpeg"),
-              "NVMe 4K SDR 12-bit: measured for 5 minutes on a hot drive, encoder, lossless");
+        check(sdr.label == Label::Measured && sdr.minutes == 15 && sdr.group == Group::Encoder && !std::strcmp(sdr.compression, "lossless_jpeg"),
+              "NVMe 4K SDR 12-bit: the suggestion is lossless, measured for 15 minutes (no 25-minute take held), encoder");
         check(limitFor(nvme(), k2kSdr12).label == Label::Measured && limitFor(nvme(), k2kSdr12).minutes == 1 &&
                   limitFor(nvme(), k2kSdr12).group == Group::Sensor,
               "NVMe 2K SDR 12-bit: measured for 1 minute, sensor wall");
@@ -96,10 +96,10 @@ int main()
             everyCellHasSource = everyCellHasSource && cell.source && *cell.source;
             const bool notUsed = cell.log && !cell.hdr && cell.fps30 == 0.0 && cell.minutes == 0;
             everyFpsPositive = everyFpsPositive && (notUsed || (cell.fps30 > 0.0 && cell.fpsShort >= 0.0 && cell.minutes > 0 &&
-                               (cell.label == Label::Measured || cell.minutes == 30)));
+                               (cell.label == Label::Measured || cell.minutes == kTargetMinutes)));
         }
         check(everyCellHasSource && everyFpsPositive,
-              "every cell has a source, a positive limit and a take length (30 unless measured); SDR + Log may be 0, not used");
+              "every cell has a source, a positive limit and a take length (the 25-minute target unless measured); SDR + Log may be 0, not used");
         check(!std::strcmp(labelName(Label::Measured), "measured") && !std::strcmp(labelName(Label::Derived), "derived") &&
                   !std::strcmp(labelName(Label::Probable), "probable") && !std::strcmp(labelName(Label::Unconfirmed), "unconfirmed"),
               "labelName: measured, derived, probable, unconfirmed");
@@ -197,7 +197,8 @@ int main()
 
     // ---- the flat folder (split off) ----
     {
-        check(same(std::floor(flatFolderMaxFps()), 32.0), "flat folder: a 30-minute take is flat up to 32 fps");
+        check(same(std::floor(flatFolderMaxFps(1800.0)), 32.0), "flat folder: a 30-minute take is flat up to 32 fps");
+        check(kTargetMinutes == 25 && same(std::floor(flatFolderMaxFps()), 35.0), "flat folder: the default take is 25 minutes, flat up to 35 fps");
         check(same(std::round(flatFolderMaxFps(3040.0)), 25.0), "flat folder: 50 minutes at 25 fps");
         check(same(std::round(1.9e6 / (30.0 * 30.0) / 60.0), 35.0) && same(std::round(1.9e6 / (48.0 * 48.0) / 60.0), 14.0),
               "flat folder: 35 minutes at 30 fps and 14 at 48");
@@ -205,8 +206,8 @@ int main()
         c.splitOn = false;
         c.fatLike = true;
         const Cap flat = capFor(c, k2kSdr12, 60.0);
-        check(same(flat.fps, 30.0) && !std::strcmp(flat.lever, "split"),
-              "split off on exFAT: 2K SDR 12-bit (60) is held at the flat-folder limit, step 30");
+        check(same(flat.fps, 33.0) && !std::strcmp(flat.lever, "split"),
+              "split off on exFAT: 2K SDR 12-bit (60) is held at the flat-folder limit (35), step 33");
         check(same(capFor(c, k4kHdr16, 30.0).fps, 23.0) && !*capFor(c, k4kHdr16, 30.0).lever,
               "split off: a mode already under 32 fps is left alone");
         c.fatLike = false;
@@ -220,8 +221,8 @@ int main()
     {
         const auto why = [](const Context &c, const Mode &m, double ceiling) { return whyText(c, m, capFor(c, m, ceiling), ceiling); };
         check(why(nvme(), k4kHdr16, 30.0) == "4K Clear HDR 16-bit holds 23 fps for 15-minute takes on this NVMe card (measured). "
-                                         "25 fps holds up to 8 minutes (measured).",
-              "why: 4K Clear HDR 16-bit on the NVMe holds 23 fps for the 15 minutes measured, 25 for short takes");
+                                         "25 minutes not run. 25 fps holds up to 8 minutes (measured).",
+              "why: 4K Clear HDR 16-bit on the NVMe holds 23 fps for the 15 minutes measured (25 minutes not run), 25 for short takes");
         Context sdrLog = nvme();
         sdrLog.log = true;
         check(why(sdrLog, k4kSdr12, 60.0) == "4K SDR 12-bit + Log drops frames at every fps tried on this NVMe card (measured).",
@@ -241,13 +242,13 @@ int main()
         Context flat = nvme();
         flat.splitOn = false;
         flat.fatLike = true;
-        check(why(flat, k2kSdr12, 60.0) == "2K SDR 12-bit holds 30 fps for 1-minute takes on this NVMe card (measured). "
-                                           "Split long takes is off: takes over 30 minutes slow down above 32 fps. Turn it on.",
+        check(why(flat, k2kSdr12, 60.0) == "2K SDR 12-bit holds 33 fps for 1-minute takes on this NVMe card (measured). 25 minutes not run. "
+                                           "Split long takes is off: takes over 25 minutes slow down above 35 fps. Turn it on.",
               "why: split off on exFAT");
         Context unknown = nvme();
         unknown.storage = Kind::UsbSsd;
         unknown.storageMeasured = false;
-        check(why(unknown, k4kSdr12, 60.0) == "4K SDR 12-bit holds 18 fps for 30-minute takes on this USB SSD (unconfirmed). "
+        check(why(unknown, k4kSdr12, 60.0) == "4K SDR 12-bit holds 18 fps for 25-minute takes on this USB SSD (unconfirmed). "
                                               "Storage type not measured: limits are the USB SSD's. Run the speed test.",
               "why: storage not measured");
         check(why(nvme(), Mode{ 4096, 2304, true, 16, false }, 25.0) ==
@@ -258,7 +259,7 @@ int main()
         check(why(board, k4kHdr16, 30.0) == "Limits are not measured on this Raspberry Pi.", "why: another board");
         Context full = nvme();
         full.fillFraction = 0.96;
-        check(why(full, k2kHdr16, 30.0) == "2K Clear HDR 16-bit holds 30 fps for 1-minute takes on this NVMe card (measured). "
+        check(why(full, k2kHdr16, 30.0) == "2K Clear HDR 16-bit holds 30 fps for 1-minute takes on this NVMe card (measured). 25 minutes not run. "
                                            "The card is over 94 percent full: it stalled near 96 percent in 4K Clear HDR 16-bit takes.",
               "why: a nearly full NVMe card");
         check(modeName(Mode{ 2880, 2160, false, 12, false }) == "2880x2160 SDR 12-bit" && Context{} == Context{},
@@ -302,7 +303,7 @@ int main()
                   "At 20 fps the camera records 2K SDR 12-bit: 2K Clear HDR 16-bit holds 15 fps (unconfirmed). "
                   "The write speed test measured 80 MB/s on this card. Storage type not measured: limits are the USB SSD's. Run the speed test.",
               "stepped down: the speed test is named when it lowered the better mode of an unmeasured drive");
-        check(why(slowCtx, k4kSdr12, 60.0) == "4K SDR 12-bit holds 10 fps for 30-minute takes on this USB SSD (derived). "
+        check(why(slowCtx, k4kSdr12, 60.0) == "4K SDR 12-bit holds 10 fps for 25-minute takes on this USB SSD (derived). "
                                               "The write speed test measured 80 MB/s on this card.",
               "why: the sentence names the measured speed");
     }
@@ -313,7 +314,7 @@ int main()
             return steppedDownText(c, fps, chosen, best, capFor(c, best, bestCeiling));
         };
         check(stepped(nvme(), 30.0, k2kHdr16, k4kHdr16, 30.0) ==
-                  "At 30 fps the camera records 2K Clear HDR 16-bit: 4K Clear HDR 16-bit holds 23 fps for 15 minutes on this NVMe card (measured).",
+                  "At 30 fps the camera records 2K Clear HDR 16-bit: 4K Clear HDR 16-bit holds 23 fps for 15 minutes on this NVMe card (measured). 25 minutes not run.",
               "stepped down: 4K Clear HDR 16-bit holds 23, so 2K Clear HDR 16-bit at 30");
         check(stepped(nvme(), 33.0, k4kSdr12, k2kHdr16, 30.0) ==
                   "At 33 fps the camera records 4K SDR 12-bit: 2K Clear HDR 16-bit holds 30 fps (measured).",
@@ -324,7 +325,7 @@ int main()
         Context unknown = t7();
         unknown.storageMeasured = false;
         check(stepped(unknown, 25.0, k2kHdr16, k4kSdr12, 60.0) ==
-                  "At 25 fps the camera records 2K Clear HDR 16-bit: 4K SDR 12-bit holds 18 fps for 30 minutes on this USB SSD (unconfirmed). "
+                  "At 25 fps the camera records 2K Clear HDR 16-bit: 4K SDR 12-bit holds 18 fps for 25 minutes on this USB SSD (unconfirmed). "
                   "Storage type not measured: limits are the USB SSD's. Run the speed test.",
               "stepped down: an unmeasured drive is not named as the T7");
         Context tdn = nvme();
@@ -343,6 +344,62 @@ int main()
               "highest: the most the enabled modes hold");
         check(neverUsedText(k4kHdr16, capFor(nvme(), k4kHdr16, 30.0)) == " Never used here: 4K Clear HDR 16-bit already holds 23 fps.",
               "never used: the earlier mode and its cap");
+    }
+
+    // ---- cells per compression (E2) and the compression match (E3) ----
+    {
+        const auto cell = [](const Context &c, const Mode &m, const char *compression) { return limitFor(c, m, compression); };
+        const Limit unc = cell(nvme(), k4kSdr12, "none");
+        check(unc.exact && same(unc.fps30, 33.0) && unc.minutes == 29 && unc.label == Label::Measured && unc.group == Group::BackEnd &&
+                  same(unc.fpsShort, 37.0) && !std::strcmp(unc.compression, "none"),
+              "4K SDR 12-bit uncompressed: 33 fps, 29 minutes (the buffer filled at 1791 s of 1800), measured, back end");
+        const Limit lossy = cell(nvme(), k4kSdr12, "lossy_3to1");
+        check(lossy.exact && same(lossy.fps30, 37.0) && lossy.minutes == 30 && lossy.group == Group::Encoder && lossy.label == Label::Measured,
+              "4K SDR 12-bit lossy 3:1: 37 fps, 30 minutes, measured, encoder");
+        const Limit lossless = cell(nvme(), k4kSdr12, "lossless_jpeg");
+        check(lossless.exact && same(lossless.fps30, 40.0) && lossless.minutes == 15 && lossless.label == Label::Measured,
+              "4K SDR 12-bit lossless: 40 fps, 15 minutes (was 5)");
+        check(!std::strcmp(limitFor(nvme(), k4kSdr12).compression, "lossless_jpeg") && same(limitFor(nvme(), k4kSdr12).fps30, 40.0),
+              "4K SDR 12-bit with no compression named: the suggestion, lossless");
+        const Limit other = cell(nvme(), k4kSdr12, "lossy_5to1");
+        check(other.found && other.exact && other.label == Label::Derived && same(other.fps30, 40.0),
+              "4K SDR 12-bit lossy 5:1 has no cell: the mode's first cell stands in, labelled derived");
+        check(cell(nvme(), k4kSdr12, "none").label == Label::Measured && cell(nvme(), k4kSdr12, "").label == Label::Measured,
+              "a matched compression keeps the cell's label");
+        check(same(capFor(nvme(), k4kSdr12, 60.0, "none").fps, 33.0) && same(capFor(nvme(), k4kSdr12, 60.0, "lossy_3to1").fps, 33.0) &&
+                  same(capFor(nvme(), k4kSdr12, 60.0, "lossless_jpeg").fps, 33.0) && same(capFor(nvme(), k4kSdr12, 60.0).fps, 33.0) &&
+                  same(capFor(nvme(), k4kSdr12, 60.0, "none").limit, 33.0) && same(capFor(nvme(), k4kSdr12, 60.0, "lossy_3to1").limit, 37.0),
+              "4K SDR 12-bit: 33, 37 and 40 fps all round down to the step 33; the limits keep their own number");
+        Context log = nvme();
+        log.log = true;
+        const Limit hdrLog = cell(log, k4kHdr16, nullptr);
+        check(hdrLog.exact && same(hdrLog.fps30, 25.0) && !std::strcmp(hdrLog.compression, "none") && hdrLog.cell->log && hdrLog.minutes == 30,
+              "4K Clear HDR 16-bit + Log: the suggestion is uncompressed, 25 fps, 30 minutes");
+        const Limit hdrLogLossless = cell(log, k4kHdr16, "lossless_jpeg");
+        check(hdrLogLossless.exact && same(hdrLogLossless.fps30, 14.0) && hdrLogLossless.minutes == 30 && hdrLogLossless.group == Group::Encoder &&
+                  hdrLogLossless.label == Label::Measured && hdrLogLossless.cell->log,
+              "4K Clear HDR 16-bit + Log lossless: 14 fps, 30 minutes, measured, encoder");
+        Context lock = log;
+        lock.lock = true;
+        check(same(capFor(lock, k4kHdr16, 30.0, "lossless_jpeg").limit, 14.0) && same(capFor(lock, k4kHdr16, 30.0, "none").limit, 24.0),
+              "phase lock costs the back-end cell 1 fps, not the encoder cell");
+        const Limit dropped = cell(log, k4kSdr12, "none");
+        check(dropped.found && same(dropped.fps30, 0.0) && dropped.cell->log && same(capFor(log, k4kSdr12, 60.0, "none").fps, 0.0),
+              "4K SDR 12-bit + Log uncompressed: the Log cell stands in (0), not used");
+        check(same(cell(nvme(), k4kHdr12, nullptr).fps30, 24.0) && cell(nvme(), k4kHdr12, nullptr).minutes == 15 &&
+                  same(cell(nvme(), k4kSdr10, nullptr).fps30, 44.0) && cell(nvme(), k4kSdr10, nullptr).minutes == 2 &&
+                  same(cell(nvme(), k4kHdr16, nullptr).fps30, 23.0) && cell(nvme(), k4kHdr16, nullptr).minutes == 15,
+              "4K Clear HDR 12-bit 24 (15 minutes), 4K SDR 10-bit 44 (2 minutes), 4K Clear HDR 16-bit 23 (15 minutes) as before");
+        check(shortOfTargetText(15) == " 25 minutes not run." && shortOfTargetText(25).empty() && shortOfTargetText(29).empty() &&
+                  aboveMeasuredText(50.0, 33.0) == " 50 fps is above the 33 fps measured for this mode: expect dropped frames.",
+              "the 25-minute flag and the above-measured sentence");
+        const auto why = [](const Context &c, const Mode &m, double ceiling, const char *compression) {
+            return whyText(c, m, capFor(c, m, ceiling, compression), ceiling);
+        };
+        check(why(nvme(), k4kSdr12, 60.0, "none") == "4K SDR 12-bit holds 33 fps for 29-minute takes on this NVMe card (measured). 37 fps holds up to 8 minutes (measured).",
+              "why: uncompressed 4K SDR 12-bit ran 29 minutes, no 25-minute flag");
+        check(why(nvme(), k4kSdr12, 60.0, "lossless_jpeg") == "4K SDR 12-bit holds 33 fps for 15-minute takes on this NVMe card (measured). 25 minutes not run.",
+              "why: lossless 4K SDR 12-bit holds the 15 minutes measured, flagged");
     }
 
     // ---- the card ----

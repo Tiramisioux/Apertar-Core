@@ -1,15 +1,21 @@
 // The known fps limits: the fps a mode holds for a take of a stated length, per storage type, Pi board,
-// resolution, bit depth and Clear HDR, with the label, the take length and the source of every number. A measured
-// number is the highest fps held clean at the longest take length run; a number not yet measured is for 30 minutes. Pure, std only (no
+// resolution, bit depth, compression and Clear HDR, with the label, the take length and the source of every number. The target
+// is a 25-minute take: a measured number is the highest fps held clean for at least that long where a take shows it, else
+// the longest take length run (the cell says which: minutes, flagged below 25); a number not yet measured is for the
+// target. The numbers are information, not caps. Pure, std only (no
 // libcamera, no MediaProfile); host-tested by tools/sustained_fps_test.cpp. To update the analysis, edit the
 // rows in kCells and kPixelRates and nothing else; the test pins the numbers, so a change is deliberate.
 #pragma once
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
 
 namespace apertar::sustained {
+
+// The take length the limits aim at, in minutes.
+inline constexpr unsigned kTargetMinutes = 25;
 
 enum class Kind { Nvme, UsbSsd };
 enum class Board { Pi5, Other };                                      // Pi 5 and CM5 share the SoC; a CM5 Lite is measured
@@ -25,9 +31,9 @@ struct Cell {
     bool hdr;
     unsigned bits;
     bool log;                   // the row that replaces the Clear HDR 16-bit one while CineMate Log is on
-    const char *compression;    // "none" or "lossless_jpeg"
+    const char *compression;    // "none", "lossless_jpeg" or "lossy_3to1"; the first cell of a mode is the one it suggests
     double fps30;               // held for a take of `minutes`, split on, reference levers
-    unsigned minutes;           // measured: the longest take length held clean at fps30; otherwise 30 (the aim)
+    unsigned minutes;           // measured: 25 or more where a take shows it, else the longest clean; otherwise the target (25)
     double fpsShort;            // held for takes up to about 8 minutes, measured; 0 = none known (information only)
     Label label;                // of fps30
     Group group;
@@ -36,29 +42,42 @@ struct Cell {
 
 // IMX585, 16:9, cDNG, Raspberry Pi 5 / CM5. Reference levers: TDN off, phase lock off, audio on, WebUI client
 // connected, aids on, split on, exFAT, drive warm. The numbers are from the owner's take campaigns on a CM5 Lite
-// (November 2026, NVMe estimator set EST-05fb8f1-a: 15-minute takes P6/P6b, 30-minute and limit-search takes P7/P8);
-// each row says what was run. The NVMe column is for a hot drive (a take that starts warm from the one before).
+// (November 2026, NVMe estimator set EST-05fb8f1-a: 15-minute takes P6/P6b, 30-minute and limit-search takes P7/P8;
+// every take of 10 minutes or more re-listed from the run folder on 2026-11-28); each row says what was run.
+// The NVMe column is for a warm drive (a take that starts warm from the one before). A mode may have a row per
+// compression; the first row of a mode is the one the table suggests.
 inline constexpr Cell kCells[] = {
     // Corsair MP600 Mini on the CFexpress hat: Clear HDR uncompressed, SDR lossless JPEG.
     { Kind::Nvme, Board::Pi5, 3840, 2160, true, 16, false, "none", 23, 15, 25, Label::Measured, Group::BackEnd,
-      "23 fps held 15 minutes (343 GB); 24 dropped a frame at 712 s; 15-minute takes at 25-27 stopped after 7-13 minutes, "
-      "when the warm drive paused writes at 414-447 MB/s (25-27 held 3 and 5 minutes)" },
+      "23 fps held 15 minutes (343 GB); 24 dropped a frame at 712 s; 15-minute takes at 24-27 stopped after 7-13 minutes, "
+      "when the warm drive paused writes at 414-447 MB/s (25-27 held 3 and 5 minutes); no 25-minute take run" },
     { Kind::Nvme, Board::Pi5, 1920, 1080, true, 16, false, "none", 30, 1, 0, Label::Measured, Group::Sensor,
       "60 s clean at 30 fps (the mode's top), 125 MB/s; longer takes not run" },
     { Kind::Nvme, Board::Pi5, 3840, 2160, true, 12, false, "none", 24, 15, 0, Label::Measured, Group::BackEnd,
-      "24 fps held 15 minutes (269 GB); 26, 28 and 30 dropped in the first 5 s (capture gaps); 25 not run" },
-    { Kind::Nvme, Board::Pi5, 3840, 2160, false, 12, false, "lossless_jpeg", 40, 5, 0, Label::Measured, Group::Encoder,
-      "lossless 40 fps on a hot drive (49 C at the start) filled the buffer at 300 s; from a cool drive (37 C) 40 and 39 "
-      "held 15 minutes, about 250 MB/s" },
+      "24 fps held 15 minutes (269 GB); 25 held 1.5 minutes; 26, 28 and 30 dropped in the first 5 s (capture gaps); "
+      "no 25-minute take run" },
+    { Kind::Nvme, Board::Pi5, 3840, 2160, false, 12, false, "lossless_jpeg", 40, 15, 0, Label::Measured, Group::Encoder,
+      "40 and 39 fps held 15 minutes from a cool drive (37 C at the start, about 250 MB/s, 222 and 239 GB); "
+      "a 30-minute take at 40 filled the buffer at 300 s (87 GB, 63 C) when it followed a 560 GB take on a drive at 49 C; "
+      "43 held only 3 and 5 minutes; no 25-minute take held" },
+    { Kind::Nvme, Board::Pi5, 3840, 2160, false, 12, false, "none", 33, 29, 37, Label::Measured, Group::BackEnd,
+      "33 fps ran 29 minutes (727 GB, drive 47 -> 77 C) and filled the buffer at 1791 s of 1800; 37 held 15 minutes; "
+      "38 and 39 filled the buffer at 4.5 and 12.5 minutes (drive 57-58 C at the start); 44 held 1 minute" },
+    { Kind::Nvme, Board::Pi5, 3840, 2160, false, 12, false, "lossy_3to1", 37, 30, 0, Label::Measured, Group::Encoder,
+      "37 fps held 30 minutes (239 GB, drive 60 -> 58 C) and 15 minutes (108 GB, 120 MB/s); 36 held 15 minutes; "
+      "60 fps held only 14 s" },
     { Kind::Nvme, Board::Pi5, 1920, 1080, false, 12, false, "lossless_jpeg", 60, 1, 0, Label::Measured, Group::Sensor,
       "60 s clean at 60 fps (the mode's top); longer takes not run at the reference levers" },
     { Kind::Nvme, Board::Pi5, 3840, 2160, false, 10, false, "lossless_jpeg", 44, 2, 0, Label::Measured, Group::Encoder,
       "lossless 45 held a 60-s probe; 15-minute takes at 45 and 44 filled the buffer at 66 s and 179 s" },
-    { Kind::Nvme, Board::Pi5, 1920, 1080, false, 10, false, "lossless_jpeg", 60, 30, 0, Label::Probable, Group::Sensor,
+    { Kind::Nvme, Board::Pi5, 1920, 1080, false, 10, false, "lossless_jpeg", 60, kTargetMinutes, 0, Label::Probable, Group::Sensor,
       "follows the 2K 12-bit row" },
     { Kind::Nvme, Board::Pi5, 3840, 2160, true, 16, true, "none", 25, 30, 0, Label::Measured, Group::BackEnd,
-      "25 fps held 30 minutes (560 GB, drive 37 -> 71 C) and 15 minutes from a hot start (47 C), 311 MB/s; above 25 the "
-      "back end drops" },
+      "25 fps held 30 minutes (560 GB, drive 37 -> 71 C) and 15 minutes from a hot start (47 C), 311 MB/s; 24 held "
+      "15 minutes; above 25 the back end drops (28 held 5 s, 30 held 2 s)" },
+    { Kind::Nvme, Board::Pi5, 3840, 2160, true, 16, true, "lossless_jpeg", 14, 30, 0, Label::Measured, Group::Encoder,
+      "14 fps held 30 minutes (211 GB, drive 38 -> 54 C) and 13 held 15 minutes; the encoder is the wall: 25 to 30 "
+      "held only 2 to 10 s" },
     // SDR with Log: the PiSP-compressed stream is decoded on the copy workers, too slow at 4K: not used.
     { Kind::Nvme, Board::Pi5, 3840, 2160, false, 12, true, "lossless_jpeg", 0, 0, 0, Label::Measured, Group::BackEnd,
       "lossless and uncompressed + Log dropped at every fps tried, 30 to 40 (copy slots full); nothing lower run" },
@@ -67,23 +86,23 @@ inline constexpr Cell kCells[] = {
     { Kind::Nvme, Board::Pi5, 2880, 2160, false, 12, false, "lossless_jpeg", 60, 1, 0, Label::Measured, Group::Encoder,
       "60 s clean at 60 fps; longer takes not run" },
     // Samsung T7 over USB, about 100-105 MB/s in takes: Clear HDR lossless, where it holds more.
-    { Kind::UsbSsd, Board::Pi5, 3840, 2160, true, 16, false, "lossless_jpeg", 9, 30, 0, Label::Derived, Group::Drive,
+    { Kind::UsbSsd, Board::Pi5, 3840, 2160, true, 16, false, "lossless_jpeg", 9, kTargetMinutes, 0, Label::Derived, Group::Drive,
       "about 10 MB per frame at 105 MB/s" },
     { Kind::UsbSsd, Board::Pi5, 1920, 1080, true, 16, false, "lossless_jpeg", 27, 30, 0, Label::Measured, Group::Drive,
       "lossless 27 fps passed 30 minutes (older build)" },
-    { Kind::UsbSsd, Board::Pi5, 3840, 2160, true, 12, false, "lossless_jpeg", 12, 30, 0, Label::Derived, Group::Drive,
+    { Kind::UsbSsd, Board::Pi5, 3840, 2160, true, 12, false, "lossless_jpeg", 12, kTargetMinutes, 0, Label::Derived, Group::Drive,
       "frame size over the drive's speed" },
-    { Kind::UsbSsd, Board::Pi5, 3840, 2160, false, 12, false, "lossless_jpeg", 18, 30, 0, Label::Derived, Group::Drive,
+    { Kind::UsbSsd, Board::Pi5, 3840, 2160, false, 12, false, "lossless_jpeg", 18, kTargetMinutes, 0, Label::Derived, Group::Drive,
       "frame size over the drive's speed; 4K never run on this drive" },
     { Kind::UsbSsd, Board::Pi5, 1920, 1080, false, 12, false, "lossless_jpeg", 48, 30, 0, Label::Measured, Group::Drive,
       "lossless 48 fps passed 30 minutes" },
-    { Kind::UsbSsd, Board::Pi5, 3840, 2160, false, 10, false, "lossless_jpeg", 20, 30, 0, Label::Derived, Group::Drive,
+    { Kind::UsbSsd, Board::Pi5, 3840, 2160, false, 10, false, "lossless_jpeg", 20, kTargetMinutes, 0, Label::Derived, Group::Drive,
       "frame size over the drive's speed" },
-    { Kind::UsbSsd, Board::Pi5, 1920, 1080, false, 10, false, "lossless_jpeg", 48, 30, 0, Label::Probable, Group::Drive,
+    { Kind::UsbSsd, Board::Pi5, 1920, 1080, false, 10, false, "lossless_jpeg", 48, kTargetMinutes, 0, Label::Probable, Group::Drive,
       "follows the 2K 12-bit row" },
-    { Kind::UsbSsd, Board::Pi5, 3840, 2160, true, 16, true, "lossless_jpeg", 8, 30, 0, Label::Derived, Group::Drive,
+    { Kind::UsbSsd, Board::Pi5, 3840, 2160, true, 16, true, "lossless_jpeg", 8, kTargetMinutes, 0, Label::Derived, Group::Drive,
       "the Clear HDR 16-bit row less the Log gain" },
-    { Kind::UsbSsd, Board::Pi5, 2880, 2160, false, 12, false, "lossless_jpeg", 24, 30, 0, Label::Derived, Group::Drive,
+    { Kind::UsbSsd, Board::Pi5, 2880, 2160, false, 12, false, "lossless_jpeg", 24, kTargetMinutes, 0, Label::Derived, Group::Drive,
       "frame size over the drive's speed" },
 };
 
@@ -174,16 +193,17 @@ inline double stepDown(double fps)
 
 // A folder that holds all the files of a take slows file creation by 0.32 us per file, so it holds while
 // t < 1.9e6 / fps^2 seconds (derived, measured on a T7 and an NVMe probe: 50 minutes at 25 fps, 35 at 30, 14 at 48).
-// The highest fps whose flat folder lasts a take of that many seconds.
-inline double flatFolderMaxFps(double takeSeconds = 1800.0) { return std::sqrt(1.9e6 / takeSeconds); }
+// The highest fps whose flat folder lasts a take of that many seconds (the target take by default).
+inline double flatFolderMaxFps(double takeSeconds = kTargetMinutes * 60.0) { return std::sqrt(1.9e6 / takeSeconds); }
 
 // The row for a mode: its own cell, else the nearest larger cell of the same class (fewer pixels never hold fewer
 // fps), else a pixel rate where the class has one; none when the class has no row at all. With Log on, a mode takes
-// the Log cell of its own size where there is one. The compression is the cell's: Dynamic resolution owns it.
+// the Log cell of its own size where there is one. `compression` is the step's: the cell of that compression when
+// the mode has one, else the mode's first cell (the table's suggestion), labelled derived. null = the suggestion.
 struct Limit {
     bool found = false;             // false: no row for this class, only the sensor's ceiling applies
     double fps30 = 0.0;             // before the lever shifts
-    unsigned minutes = 30;          // the take length fps30 is for
+    unsigned minutes = kTargetMinutes;   // the take length fps30 is for
     double fpsShort = 0.0;
     Label label = Label::Unconfirmed;
     Group group = Group::Sensor;
@@ -194,7 +214,7 @@ struct Limit {
     bool pixelRate = false;
 };
 
-inline Limit limitFor(const Context &context, const Mode &mode)
+inline Limit limitFor(const Context &context, const Mode &mode, const char *compression = nullptr)
 {
     Limit out;
     if (context.board != Board::Pi5)
@@ -203,23 +223,30 @@ inline Limit limitFor(const Context &context, const Mode &mode)
     const auto sameClass = [&](const Cell &c) {
         return c.storage == context.storage && c.board == context.board && c.hdr == mode.hdr && c.bits == mode.bits;
     };
+    const auto wanted = [&](const Cell &c) { return !compression || !*compression || !std::strcmp(c.compression, compression); };
+    const auto prefer = [&](const Cell *current, const Cell &c) { return !current || (!wanted(*current) && wanted(c)); };
     const Cell *exact = nullptr, *larger = nullptr;
     if (context.log)
         for (const Cell &c : kCells)
-            if (sameClass(c) && c.log && c.width == mode.width && c.height == mode.height)
+            if (sameClass(c) && c.log && c.width == mode.width && c.height == mode.height && prefer(exact, c))
                 exact = &c;
     if (!exact)
         for (const Cell &c : kCells) {
             if (!sameClass(c) || c.log)
                 continue;
-            if (c.width == mode.width && c.height == mode.height)
-                exact = &c;
-            else if (double(c.width) * double(c.height) >= pixels &&
-                     (!larger || double(c.width) * double(c.height) < double(larger->width) * double(larger->height)))
-                larger = &c;
+            if (c.width == mode.width && c.height == mode.height) {
+                if (prefer(exact, c))
+                    exact = &c;
+            } else if (double(c.width) * double(c.height) >= pixels) {
+                const double area = double(c.width) * double(c.height);
+                const double largerArea = larger ? double(larger->width) * double(larger->height) : 0.0;
+                if (!larger || area < largerArea || (area == largerArea && prefer(larger, c)))
+                    larger = &c;
+            }
         }
     if (exact) {
-        out = { true, exact->fps30, exact->minutes, exact->fpsShort, exact->label, exact->group, exact->compression, exact->source,
+        out = { true, exact->fps30, exact->minutes, exact->fpsShort,
+                wanted(*exact) ? exact->label : weaker(exact->label, Label::Derived), exact->group, exact->compression, exact->source,
                 exact, true, false };
     } else {
         for (const PixelRate &rate : kPixelRates) {
@@ -227,7 +254,7 @@ inline Limit limitFor(const Context &context, const Mode &mode)
                 rate.bits != mode.bits || pixels <= 0.0)
                 continue;
             const double fps = std::max(rate.mpxPerSecond * 1e6 / pixels, larger ? larger->fps30 : 0.0);
-            out = { true, fps, larger ? larger->minutes : 30u, 0.0, weaker(rate.label, larger ? larger->label : rate.label), rate.group,
+            out = { true, fps, larger ? larger->minutes : kTargetMinutes, 0.0, weaker(rate.label, larger ? larger->label : rate.label), rate.group,
                     "lossless_jpeg", rate.source, larger, false, true };
             break;
         }
@@ -270,10 +297,10 @@ struct Cap {
 // The levers (table B). TDN on with an unbinned mode: not used (0 of 24 4K takes were clean). Phase lock and aids
 // off cost a back-end mode 1 fps each. Split off on exFAT or FAT caps a per-frame format at the flat-folder limit.
 // Audio and the WebUI client change nothing here: the table is for audio on and a client connected.
-inline Cap capFor(const Context &context, const Mode &mode, double sensorCeiling)
+inline Cap capFor(const Context &context, const Mode &mode, double sensorCeiling, const char *compression = nullptr)
 {
     Cap cap;
-    cap.row = limitFor(context, mode);
+    cap.row = limitFor(context, mode, compression);
     double fps = sensorCeiling;
     if (cap.row.found) {
         double limit = cap.row.fps30;
@@ -348,6 +375,18 @@ inline std::string speedTestNote(const Context &context, const Cap &cap)
         ? " The write speed test measured " + wholeFps(context.speedMBps) + " MB/s on this card." : std::string();
 }
 
+// A cell measured for less than the target take: its number is the longest take length run, and that is said.
+inline std::string shortOfTargetText(unsigned minutes)
+{
+    return minutes > 0 && minutes < kTargetMinutes ? " " + std::to_string(kTargetMinutes) + " minutes not run." : std::string();
+}
+
+// The fps in use is above what the table measured for the mode: information, nothing is held back.
+inline std::string aboveMeasuredText(double fps, double measuredFps)
+{
+    return " " + wholeFps(fps) + " fps is above the " + wholeFps(measuredFps) + " fps measured for this mode: expect dropped frames.";
+}
+
 // The one sentence under the fps picker for the running mode (limit_why): what it holds, then what the levers
 // and the storage change.
 inline std::string whyText(const Context &context, const Mode &mode, const Cap &cap, double sensorCeiling)
@@ -366,19 +405,20 @@ inline std::string whyText(const Context &context, const Mode &mode, const Cap &
                labelName(cap.row.label) + ").";
     } else {
         text = name + " holds " + wholeFps(cap.fps) + " fps for " + std::to_string(cap.row.minutes) + "-minute takes on this " + storageName(context.storage) +
-               " (" + labelName(cap.row.label) + ").";
+               " (" + labelName(cap.row.label) + ")." + shortOfTargetText(cap.row.minutes);
         if (cap.row.fpsShort > cap.limit)
             text += " " + wholeFps(cap.row.fpsShort) + " fps holds up to 8 minutes (measured).";
         if (context.lock && cap.row.group == Group::BackEnd) {
             Context free = context;
             free.lock = false;
-            const Cap without = capFor(free, mode, sensorCeiling);
+            const Cap without = capFor(free, mode, sensorCeiling, cap.row.compression);
             if (without.fps > cap.fps)
                 text += " Phase lock is on: " + name + " holds " + wholeFps(cap.fps) + " fps instead of " +
                         wholeFps(without.fps) + ".";
         }
         if (!context.splitOn && context.fatLike && cap.lever == std::string("split"))
-            text += " Split long takes is off: takes over 30 minutes slow down above 32 fps. Turn it on.";
+            text += " Split long takes is off: takes over " + std::to_string(kTargetMinutes) + " minutes slow down above " +
+                    wholeFps(flatFolderMaxFps()) + " fps. Turn it on.";
         text += speedTestNote(context, cap);
     }
     return text + contextNotes(context);
@@ -409,7 +449,7 @@ inline std::string steppedDownText(const Context &context, double fps, const Mod
         text = at + ": " + holds + " (" + labelName(bestCap.row.label) + ").";
     else
         text = at + ": " + holds + " for " + std::to_string(bestCap.row.minutes) + " minutes on this " + storageName(context.storage) + " (" +
-               labelName(bestCap.row.label) + ").";
+               labelName(bestCap.row.label) + ")." + shortOfTargetText(bestCap.row.minutes);
     const bool drive = context.storageMeasured && context.storage == Kind::UsbSsd && bestCap.row.group == Group::Drive;
     return text + (drive ? std::string() : speedTestNote(context, bestCap)) + contextNotes(context);
 }

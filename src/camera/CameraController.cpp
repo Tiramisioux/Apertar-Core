@@ -3241,6 +3241,16 @@ std::string compressionLabel(const CaptureSettings &settings)
     return settings.cdngCompression == CdngCompression::LosslessJpeg ? "Lossless JPEG" : "Uncompressed";
 }
 
+// The table's name for the raw format in use; null for MLV, which the table has no rows for (the mode's suggestion stands).
+const char *tableCompression(const CaptureSettings &settings)
+{
+    if (settings.recordingFormat == RecordingFormat::LossyDng)
+        return settings.lossyDngRatio == LossyDngRatio::R5 ? "lossy_5to1" : "lossy_3to1";
+    if (settings.recordingFormat == RecordingFormat::Mlv)
+        return nullptr;
+    return settings.cdngCompression == CdngCompression::LosslessJpeg ? "lossless_jpeg" : "none";
+}
+
 constexpr const char *kLadderOwnsCompression =
     "Dynamic resolution sets the compression for each resolution. Pick a resolution by hand, or turn "
     "Dynamic resolution off (Settings > Modes > Dynamic resolution), to choose it.";
@@ -12024,7 +12034,8 @@ std::vector<ladder::Candidate> CameraController::candidatesLocked(const ladder::
         const ladder::RungState state = ladderStatesLocked(single, base).front();   // the ceiling in the step's compression
         c.usable = state.usable;
         c.crop = window(rung) < full;
-        const double table = state.usable ? sustained::capFor(stepContext, mode, state.modeCeiling).fps : 0.0;
+        const std::string compression = ladder::effectiveCompression(c.mode);   // the step's own, else the table's
+        const double table = state.usable ? sustained::capFor(stepContext, mode, state.modeCeiling, compression.c_str()).fps : 0.0;
         c.cap = ladder::stepCap(rung, state.usable, state.modeCeiling, table);   // the operator's UPTO, else the table
         out.push_back(c);
     }
@@ -12169,7 +12180,7 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
     rung.clearHdr = out.clearHdr;
     const sustained::Mode mode = limitModeLocked(rung);
     const double ceiling = maximumFpsForSettings(out, family);
-    const sustained::Cap cap = sustained::capFor(context, mode, ceiling);
+    const sustained::Cap cap = sustained::capFor(context, mode, ceiling, tableCompression(out));   // the running format's cell
     if (cap.row.found) {
         out.limitFps = cap.fps;
         out.limitShortFps = cap.row.fpsShort;
@@ -12210,7 +12221,9 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
             ladder::Ladder single;
             single.rungs.push_back(best->mode);
             const sustained::Mode bestMode = limitModeLocked(best->mode);
-            const sustained::Cap bestCap = sustained::capFor(context, bestMode, ladderStatesLocked(single, out).front().modeCeiling);
+            const std::string bestCompression = ladder::effectiveCompression(best->mode);
+            const sustained::Cap bestCap = sustained::capFor(context, bestMode, ladderStatesLocked(single, out).front().modeCeiling,
+                                                             bestCompression.c_str());
             out.limitWhy = sustained::steppedDownText(context, out.fps, mode, bestMode, bestCap);
         }
     }
@@ -12326,7 +12339,8 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         ladder::RungState state = ladderStatesLocked(single, settings_).front();
         const sustained::Mode limitMode = limitModeLocked(c.mode);
         const sustained::Context stepContext = stepContextLocked(context, c.mode, settings_);   // the step's own Log
-        const sustained::Cap cap = sustained::capFor(stepContext, limitMode, state.modeCeiling);
+        const std::string stepCompression = ladder::effectiveCompression(c.mode);
+        const sustained::Cap cap = sustained::capFor(stepContext, limitMode, state.modeCeiling, stepCompression.c_str());
         ladder::StepInfo step;
         step.fps30 = cap.row.found ? cap.row.fps30 : 0.0;
         step.minutes = cap.row.found ? cap.row.minutes : 30;
