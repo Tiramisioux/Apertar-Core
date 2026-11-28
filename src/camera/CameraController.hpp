@@ -337,6 +337,18 @@ private:
     bool rampTakeChanged_ = false;
     sustained::Context ladderContext_;   // the application's half of the known limits' inputs
     ladder::Ladder modeLadder_;   // T34, parsed from the settings_.modeLadder* text; set only where those are written
+    // Hand picks over an active ladder, per fps (key: fps x 1000): the mode and Log the operator chose there. An fps
+    // change back to that fps brings the pick back (Patrik, 2026-11-28: "remember per fps, quietly"). Cleared by a
+    // ladder edit, a Record format change and Dynamic resolution off; not persisted (mutex_).
+    struct LadderPick {
+        Resolution resolution;
+        uint32_t rawBitDepth = 12;
+        bool clearHdr = false;
+        CdngLog cdngLog = CdngLog::Off;
+    };
+    std::map<long, LadderPick> ladderPicks_;
+    void rememberLadderPickLocked();
+    bool ladderPickForLocked(double fps, CaptureSettings &requested, bool *changed);
     bool ladderOverride_ = false; // an explicit set_clear_hdr over an active ladder; ends on fps/resolution/format/bit depth/ramp/ladder change; not persisted (mutex_)
     TakeInfo takeInfo_;
     std::unique_ptr<CameraSession> session_;

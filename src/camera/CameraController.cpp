@@ -11819,6 +11819,62 @@ bool CameraController::setResolution(Resolution resolution)
         ladderOverride_ = overrideBefore;
         return false;
     }
+    rememberLadderPickLocked();
+    return true;
+}
+
+namespace {
+long ladderPickKey(double fps) { return std::lround(fps * 1000.0); }
+}
+
+// After a hand pick (set_resolution / set_raw_bit_depth / set_clear_hdr) that overrides an active ladder: remember the
+// mode and Log for the fps it was made at.
+void CameraController::rememberLadderPickLocked()
+{
+    if (!ladderOverride_ || !modeLadder_.enabled || settings_.photoModeEnabled)
+        return;
+    LadderPick pick;
+    pick.resolution = settings_.resolution;
+    pick.rawBitDepth = settings_.rawBitDepth;
+    pick.clearHdr = settings_.clearHdr;
+    pick.cdngLog = settings_.cdngLog;
+    ladderPicks_[ladderPickKey(settings_.fps)] = pick;
+}
+
+// An fps change between takes: when the operator picked a mode by hand at this fps, requested gets that mode (in the
+// Record format, with the Log of the pick) and the override is on again. True when a pick applies; *changed says whether
+// its mode differs from the running one.
+bool CameraController::ladderPickForLocked(double fps, CaptureSettings &requested, bool *changed)
+{
+    if (!modeLadder_.enabled) {
+        ladderPicks_.clear();
+        return false;
+    }
+    const auto found = ladderPicks_.find(ladderPickKey(fps));
+    if (found == ladderPicks_.end() || !ladderActiveForLocked(settings_))
+        return false;
+    const LadderPick &pick = found->second;
+    CaptureSettings next = inRecordFormat(settings_);
+    next.fps = fps;
+    const bool wasClearHdr = next.clearHdr;
+    next.resolution = pick.resolution;
+    next.rawBitDepth = pick.rawBitDepth;
+    next.clearHdr = pick.clearHdr;
+    next.cdngLog = pick.cdngLog;
+    applyClearHdrCompression(next, wasClearHdr);
+    const SensorFamily family = (!simulateCamera_ && session_) ? session_->sensorFamily() : SensorFamily::Unknown;
+    const CaptureSettings kept = sanitizeSettingsForSensor(next, family, (!simulateCamera_ && session_ && session_->monochromeSensor()));
+    if (kept.resolution.width != pick.resolution.width || kept.resolution.height != pick.resolution.height ||
+        kept.rawBitDepth != pick.rawBitDepth || kept.clearHdr != pick.clearHdr) {
+        ladderPicks_.erase(found);   // the pick no longer runs in this format: the ladder decides
+        return false;
+    }
+    requested = next;
+    ladderOverride_ = true;
+    *changed = settings_.resolution.width != next.resolution.width || settings_.resolution.height != next.resolution.height ||
+           settings_.rawBitDepth != next.rawBitDepth || settings_.clearHdr != next.clearHdr ||
+           settings_.recordingFormat != next.recordingFormat || settings_.cdngCompression != next.cdngCompression ||
+           settings_.cdngLog != next.cdngLog;
     return true;
 }
 
@@ -11851,7 +11907,10 @@ bool CameraController::setFps(double fps)
     requested.fps = fps;
     if (!recording_)
         ladderOverride_ = false;   // an fps change ends a Clear HDR override; the ladder picks the rung again
-    const bool rungChange = ladderRewriteLocked(requested);   // T34: outside a take the FPS picks the rung
+    // A mode picked by hand at this fps comes back; else the ladder picks the rung (T34, outside a take).
+    bool rungChange = false;
+    if (recording_ || !ladderPickForLocked(fps, requested, &rungChange))
+        rungChange = ladderRewriteLocked(requested);
     requested = sanitizeSettingsForSensor(requested, sensorFamily, (!simulateCamera_ && session_ && session_->monochromeSensor()));
     double effectiveFps = requested.fps;
     if (recording_ && ladderActiveForLocked(settings_)) {      // T34: one ceiling per rung, also in a take
@@ -12812,6 +12871,7 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
     const bool previousOverride = ladderOverride_;
     modeLadder_ = draft;
     ladderOverride_ = false;      // a changed ladder ends a Clear HDR override
+    ladderPicks_.clear();         // and the hand picks made over the old ladder
     const auto store = [&](CaptureSettings &target) {
         target.dynresEnabled = draft.enabled;
         target.dynresTdnOff = draft.tdnOff;
@@ -13149,6 +13209,7 @@ bool CameraController::setRecordingFormat(RecordingFormat format)
     if (fixedTenBitFormat)
         next.rawBitDepth = 10;
     ladderOverride_ = false;        // a new record format ends a Clear HDR override
+    ladderPicks_.clear();
     ladderRewriteLocked(next);      // T34: the new format may serve another rung (a step may also name its own format)
     const bool currentUsesProcessedStream = !settings_.photoModeEnabled && isProcessedVideoFormat(settings_.recordingFormat);
     const bool nextUsesProcessedStream = !next.photoModeEnabled && isProcessedVideoFormat(next.recordingFormat);
@@ -13380,6 +13441,7 @@ bool CameraController::setRawBitDepth(uint32_t bitDepth)
         ladderOverride_ = overrideBefore;
         return false;
     }
+    rememberLadderPickLocked();
     return true;
 }
 
@@ -13434,6 +13496,7 @@ bool CameraController::setClearHdr(bool enabled)
         ladderOverride_ = overrideBefore;
         return false;
     }
+    rememberLadderPickLocked();
     return true;
 }
 
