@@ -262,6 +262,18 @@ sudo apt install build-essential cmake pkg-config \
 
 If your image uses a custom libcamera build, use its matching headers and libraries. Do not replace a working custom camera stack blindly with distribution packages.
 
+### System tools
+
+The SD card backup in the WebUI copies the card with `dd`, shrinks the image with [PiShrink](https://github.com/Drewsif/PiShrink) and compresses it with `xz`, the same way CineMate makes its card images. PiShrink is one shell script; install it once:
+
+```bash
+sudo apt install xz-utils parted e2fsprogs
+wget -O /tmp/pishrink.sh https://raw.githubusercontent.com/Drewsif/PiShrink/master/pishrink.sh
+sudo install -m 0755 -o root -g root /tmp/pishrink.sh /usr/local/bin/pishrink.sh
+# proof: prints the PiShrink usage text
+/usr/local/bin/pishrink.sh -h
+```
+
 ### Compile
 
 From the root of the Core repository:
