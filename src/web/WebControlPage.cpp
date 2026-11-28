@@ -1845,6 +1845,37 @@ std::string_view webControlPageHtml()
       opacity: 0.85;
     }
 
+    .ladder-add-box {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      padding-top: 6px;
+    }
+
+    .ladder-add-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .ladder-remove {
+      flex: 0 0 auto;
+      min-width: 44px;
+      min-height: 44px;
+      margin-left: auto;
+      border: 1px solid var(--line, rgba(128, 128, 128, 0.4));
+      border-radius: 14px;
+      background: transparent;
+      color: inherit;
+      font-size: 20px;
+      cursor: pointer;
+    }
+
+    .ladder-remove:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
     .ladder-controls {
       flex: 1 1 100%;
       display: flex;
@@ -6063,11 +6094,6 @@ std::string_view webControlPageHtml()
                 <div class="ladder-levers hidden" id="settingsModeLadderLevers"></div>
                 <div class="ladder-list" id="settingsModeLadderList"></div>
               </div>
-              <div class="field-stack ladder-dim">
-                <span class="input-label">Preview temporal denoise</span>
-                <div class="pill-grid two-col" id="settingsModeLadderTdnOptions"></div>
-                <span class="subtle-note" id="settingsModeLadderTdnNote"></span>
-              </div>
             </div>
           </section>
 
@@ -8856,6 +8882,19 @@ std::string_view webControlPageHtml()
       { value: "lossy_3to1", label: "Lossy 3:1", factor: 1 / 3 },
       { value: "lossy_5to1", label: "Lossy 5:1", factor: 1 / 5 },
     ];
+    // The step formats (F1 words): cDNG with its compression, MLV, ProRes, H.264.
+    const ladderFormats = [
+      { value: "none", label: "cDNG Uncompressed" },
+      { value: "lossless_jpeg", label: "cDNG Lossless" },
+      { value: "lossy_3to1", label: "Lossy DNG 3:1" },
+      { value: "lossy_5to1", label: "Lossy DNG 5:1" },
+      { value: "mlv", label: "MLV" },
+      { value: "prores_hq", label: "ProRes 422 HQ" },
+      { value: "prores", label: "ProRes 422" },
+      { value: "prores_lt", label: "ProRes 422 LT" },
+      { value: "prores_proxy", label: "ProRes 422 Proxy" },
+      { value: "h264", label: "H.264" },
+    ];
     const ladderCropArea = { width: 3840, height: 2160 };
     // The readout area a crop is measured against: the IMX283's is its 5472-wide active area.
     function ladderCropAreaFor() {
@@ -9233,24 +9272,75 @@ std::string_view webControlPageHtml()
     }
 
     // ladder-pure begin: text building and ordering, no DOM (the desk test runs this block alone).
-    // The step text Core parses: WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:COMPRESSION[:LOG]]], an empty field = suggested.
-    // edit overrides what the step holds ({ up_to, compression, log }); short = the 3-field form (all auto).
+    // A step's identity: Core's key (mode + format_set, unique), else the mode (an older Core: one step per mode).
+    function ladderStepId(step) {
+      return typeof step.key === "string" && step.key !== "" ? step.key : String(step.mode);
+    }
+
+    // The format a step holds: format_set (F1 word, "" = auto); an older Core's compression_set.
+    function ladderStepFormatSet(step) {
+      return String(step.format_set !== undefined && step.format_set !== null ? step.format_set : (step.compression_set || ""));
+    }
+
+    // The step text Core parses: WIDTHxHEIGHT:BITS:hdr|sdr[:UPTO[:FORMAT[:LOG]]], an empty field = suggested.
+    // edit overrides what the step holds ({ up_to, format, log }); short = the 3-field form (all auto).
     function ladderStepText(step, edit, short) {
       if (short)
         return step.mode;
       const e = edit || {};
       const upTo = "up_to" in e ? Number(e.up_to) || 0 : Number(step.up_to_set) || 0;
-      const compression = "compression" in e ? String(e.compression) : String(step.compression_set || "");
+      const format = "format" in e ? String(e.format) : ladderStepFormatSet(step);
       const log = "log" in e ? String(e.log) : (step.log_set === "on" || step.log_set === "off" ? step.log_set : "");
-      const fields = [upTo > 0 ? String(upTo) : "", compression === "auto" ? "" : compression, log === "auto" ? "" : log];
+      const fields = [upTo > 0 ? String(upTo) : "", format === "auto" ? "" : format, log === "auto" ? "" : log];
       while (fields.length > 0 && fields[fields.length - 1] === "")
         fields.pop();
       return step.mode + (fields.length > 0 ? ":" + fields.join(":") : "");
     }
 
-    // The whole list, in the order shown; edit applies to the step whose key is edit.mode.
+    // The whole list, in the order shown; edit applies to the step whose id (ladderStepId) is edit.id.
+    // The short form keeps one step per mode (all fields auto: a repeated mode would be the same step twice).
     function ladderModesText(steps, edit, short) {
-      return steps.map((step) => ladderStepText(step, edit && edit.mode === step.mode ? edit : null, short)).join(",");
+      const seen = {};
+      const list = short ? steps.filter((step) => !seen[step.mode] && (seen[step.mode] = true)) : steps;
+      return list.map((step) => ladderStepText(step, edit && edit.id === ladderStepId(step) ? edit : null, short)).join(",");
+    }
+
+    // The list without one step (by id), appended with a new one ({ mode, format }: format "" = auto), or whole.
+    function ladderRemoveStepText(steps, id) {
+      return ladderModesText(steps.filter((step) => ladderStepId(step) !== id));
+    }
+
+    function ladderAddStepText(steps, mode, format) {
+      const current = ladderModesText(steps);
+      return (current ? current + "," : "") + mode + (format ? "::" + format : "");
+    }
+
+    // A step is usable when it can run: Core marks one that cannot with usable === false, or a zero threshold in
+    // every format.
+    function ladderStepUsable(step) {
+      return step.usable !== false;
+    }
+
+    // The formats a ceilings object allows (> 0), in menu order.
+    function ladderFormatsFor(ceilings) {
+      return ladderFormats.filter((entry) => ceilings && Number(ceilings[entry.value]) > 0);
+    }
+
+    // The running line with ", Log" when the running step has CineMate Log on (step.log; an older Core: the
+    // snapshot's cdng_log for raw formats).
+    function ladderLogOn(step, snapshot) {
+      if (step && typeof step.log === "boolean")
+        return step.log;
+      const format = step && typeof step.format === "string" && step.format !== "" ? step.format : "";
+      const raw = format === "" ? String(snapshot && snapshot.recording_format || "") !== "H264" : ["none", "lossless_jpeg", "lossy_3to1", "lossy_5to1", "mlv"].includes(format);
+      return raw && String(snapshot && snapshot.cdng_log || "off") !== "off";
+    }
+
+    function ladderRunningLine(line, logOn) {
+      if (!logOn || !line || /(^| · )Log( · |$)/.test(line))
+        return line;
+      const at = line.search(/ · up to /);
+      return at >= 0 ? line.slice(0, at) + " · Log" + line.slice(at) : line + " · Log";
     }
 
     // The steps after moving the one at `from` to the drop slot (0..n, the gap before step `slot`).
@@ -9271,7 +9361,7 @@ std::string_view webControlPageHtml()
     // already set when it is none of them, and Other.
     function ladderUpToOptions(step, fpsSteps) {
       const ceilings = step.ceilings && typeof step.ceilings === "object" ? step.ceilings : null;
-      const ceiling = ceilings ? Number(ceilings[step.compression || "none"]) || 0 : 0;
+      const ceiling = ceilings ? Number(ceilings[step.format || step.compression || "none"]) || 0 : 0;
       const set = Number(step.up_to_set) || 0;
       const values = fpsSteps.filter((value) => value >= 1 && value <= 280 && (!ceilings || value <= ceiling + 0.0005));
       if (set > 0 && !values.some((value) => Math.abs(value - set) < 0.0005))
@@ -9283,13 +9373,15 @@ std::string_view webControlPageHtml()
       return options;
     }
 
-    // Compression menu: Auto (the table's choice) and each compression the mode can run (ceiling above 0).
-    function ladderCompressionOptions(step) {
+    // Format menu: Auto (the Record format) and each format the mode can record (ceiling above 0). An older Core
+    // (no format_set) gets its compression menu as before.
+    function ladderFormatOptions(step, server) {
       const ceilings = step.ceilings && typeof step.ceilings === "object" ? step.ceilings : null;
-      const set = String(step.compression_set || "");
-      const suggested = ladderCompressions.find((entry) => entry.value === step.compression_suggested);
-      const options = [{ value: "", label: "Auto" + (suggested ? " (" + suggested.label + ")" : "") }];
-      ladderCompressions.forEach((entry) => {
+      const set = ladderStepFormatSet(step);
+      const recordLabel = server && typeof server.record_format_label === "string" && server.record_format_label !== "" ? server.record_format_label : "";
+      const suggested = ladderFormats.find((entry) => entry.value === (step.compression_suggested || ""));
+      const options = [{ value: "", label: "Auto" + (recordLabel ? " (" + recordLabel + ")" : (suggested ? " (" + suggested.label + ")" : "")) }];
+      ladderFormats.forEach((entry) => {
         if (!ceilings || Number(ceilings[entry.value]) > 0 || entry.value === set)
           options.push({ value: entry.value, label: entry.label });
       });
@@ -9510,7 +9602,84 @@ std::string_view webControlPageHtml()
 
     // One edit of one step: the full list goes to Core, which answers with the steps the card then draws.
     function ladderEditStep(step, edit) {
-      void setModeLadder({ modes: ladderModesText(ladderCurrentSteps(), Object.assign({ mode: step.mode }, edit)) });
+      void setModeLadder({ modes: ladderModesText(ladderCurrentSteps(), Object.assign({ id: ladderStepId(step) }, edit)) });
+    }
+
+    // The pool's modes the Add step form offers: Core can record at least one format, and the running frame shape
+    // (aspect ratio) when it is known.
+    function ladderAddCandidates(server) {
+      const pool = server && Array.isArray(server.pool) ? server.pool : [];
+      const snapshot = state.snapshot || {};
+      const running = ladderSnapshotMode(snapshot);
+      const shape = running.width > 0 && running.height > 0 ? ladderAspectText(running) : "";
+      return pool.filter((entry) => ladderFormatsFor(entry.ceilings).length > 0
+        && (shape === "" || ladderAspectText(entry) === shape));
+    }
+
+    function ladderRemoveStep(step) {
+      const steps = ladderCurrentSteps();
+      if (steps.filter(ladderStepUsable).length <= 1 && ladderStepUsable(step)) {
+        showToast("Keep at least one usable step.", true);
+        return;
+      }
+      void setModeLadder({ modes: ladderRemoveStepText(steps, ladderStepId(step)) });
+    }
+
+    // + Add step: a mode and a format (two selects, Add / Cancel), then the list with the new step at the end.
+    function createLadderAdd(server) {
+      const box = createDomElement("div", "ladder-add-box");
+      const locked = ladderLocked();
+      const candidates = ladderAddCandidates(server);
+      const open = state.ladderAddOpen === true && candidates.length > 0;
+      if (!open) {
+        const button = createDomElement("button", "ladder-add", "+ Add step");
+        button.type = "button";
+        button.disabled = locked || candidates.length === 0;
+        button.addEventListener("click", () => {
+          state.ladderAddOpen = true;
+          state.ladderAddMode = "";
+          state.ladderAddFormat = "";
+          renderLadderRows();
+        });
+        box.appendChild(button);
+        return box;
+      }
+      const entryFor = (key) => candidates.find((entry) => ladderKey(entry) === key) || candidates[0];
+      const chosen = entryFor(state.ladderAddMode);
+      const modeKey = ladderKey(chosen);
+      const formats = ladderFormatsFor(chosen.ceilings);
+      const formatValue = formats.some((entry) => entry.value === state.ladderAddFormat) ? state.ladderAddFormat : "";
+      const recordLabel = server && typeof server.record_format_label === "string" && server.record_format_label !== "" ? " (" + server.record_format_label + ")" : "";
+      const controls = createDomElement("div", "ladder-controls");
+      controls.appendChild(createLadderSelect("Mode", candidates.map((entry) => ({ value: ladderKey(entry),
+        label: ladderModeName({ width: Number(entry.width), height: Number(entry.height), bits: Number(entry.bits), clear_hdr: entry.clear_hdr === true }) })),
+        modeKey, locked, (value) => {
+          state.ladderAddMode = value;
+          renderLadderRows();
+        }));
+      controls.appendChild(createLadderSelect("Format", [{ value: "", label: "Auto" + recordLabel }]
+        .concat(formats.map((entry) => ({ value: entry.value, label: entry.label }))), formatValue, locked, (value) => {
+          state.ladderAddFormat = value;
+        }));
+      box.appendChild(controls);
+      const actions = createDomElement("div", "ladder-add-actions");
+      const add = createDomElement("button", "ladder-add", "Add");
+      add.type = "button";
+      add.disabled = locked;
+      add.addEventListener("click", () => {
+        state.ladderAddOpen = false;
+        void setModeLadder({ modes: ladderAddStepText(ladderCurrentSteps(), modeKey, state.ladderAddFormat === formatValue ? formatValue : "") });
+      });
+      actions.appendChild(add);
+      const cancel = createDomElement("button", "ladder-add", "Cancel");
+      cancel.type = "button";
+      cancel.addEventListener("click", () => {
+        state.ladderAddOpen = false;
+        renderLadderRows();
+      });
+      actions.appendChild(cancel);
+      box.appendChild(actions);
+      return box;
     }
 
     function ladderEditUpTo(step, value) {
@@ -9550,6 +9719,8 @@ std::string_view webControlPageHtml()
       text.appendChild(createDomElement("div", "ladder-row-name", ladderModeName(mode)));
       text.appendChild(createDomElement("div", "ladder-row-meta",
         ladderSizeText(mode) + " · " + ladderAspectText(mode) + " · " + mode.bits + "-bit" + (ladderClassName(mode) ? " · " + ladderClassName(mode) : "")));
+      if (typeof step.format_label === "string" && step.format_label !== "")
+        text.appendChild(createDomElement("div", "ladder-row-meta", step.format_label + (ladderStepFormatSet(step) === "" ? " (Auto)" : "")));
       const cap = Number(step.cap) || 0;
       const from = Number(step.from) || 0;
       text.appendChild(createDomElement("div", "ladder-row-range", step.never_used === true ? "Never used here"
@@ -9575,11 +9746,20 @@ std::string_view webControlPageHtml()
       const fpsSteps = valueStepsFromSnapshot(state.snapshot, "fps_steps", [24, 25, 30, 50, 60]);
       controls.appendChild(createLadderSelect("Up to", ladderUpToOptions(step, fpsSteps), String(Number(step.up_to_set) || 0), locked,
         (value) => ladderEditUpTo(step, value)));
-      controls.appendChild(createLadderSelect("Compression", ladderCompressionOptions(step), String(step.compression_set || ""), locked,
-        (value) => ladderEditStep(step, { compression: value })));
+      controls.appendChild(createLadderSelect("Format", ladderFormatOptions(step, state.ladderServer), ladderStepFormatSet(step), locked,
+        (value) => ladderEditStep(step, { format: value })));
       if (step.log_available !== false)
         controls.appendChild(createLadderSelect("Log", [{ value: "auto", label: "Auto" }, { value: "on", label: "On" }, { value: "off", label: "Off" }],
           step.log_set === "on" || step.log_set === "off" ? step.log_set : "auto", locked, (value) => ladderEditStep(step, { log: value })));
+      if (ladderCurrentSteps().length > 1) {
+        const remove = createDomElement("button", "ladder-remove", "×");
+        remove.type = "button";
+        remove.disabled = locked;
+        remove.title = "Remove this step";
+        remove.setAttribute("aria-label", "Remove step " + (index + 1));
+        remove.addEventListener("click", () => ladderRemoveStep(step));
+        item.appendChild(remove);
+      }
       item.appendChild(controls);
       if (step.over_measured === true)
         item.appendChild(createDomElement("div", "ladder-row-warn",
@@ -9721,6 +9901,8 @@ std::string_view webControlPageHtml()
         list.appendChild(createLadderStep({ width: Number(entry.width), height: Number(entry.height), bits: Number(entry.bits),
           clear_hdr: entry.clear_hdr === true }, step, index));
       });
+      if (steps.every((step) => typeof step.mode === "string"))
+        list.appendChild(createLadderAdd(server));
     }
 
     // Activated sensor modes: the probe's pool in collapsible groups, one column; Add puts a mode
@@ -9902,14 +10084,6 @@ std::string_view webControlPageHtml()
       document.getElementById("settingsModeLadderValue").classList.toggle("off", !enabled);
       document.getElementById("settingsModeLadderCard").classList.toggle("dynres-off", !enabled);
       const busy = recording || state.ladderToggling;
-      const tdnOption = server && server.tdn === "off_in_4k" ? "off_in_4k" : "keep";
-      buildOptionButtons("settingsModeLadderTdnOptions", [
-        { label: "Keep", value: "keep", enabled: !busy && enabled },
-        { label: "Off in 4K", value: "off_in_4k", enabled: !busy && enabled },
-      ], tdnOption, (value) => void setModeLadder({ tdn: value }), 2);
-      setText("settingsModeLadderTdnNote", tdnOption === "off_in_4k"
-        ? "Off in 4K: Dynamic resolution turns it off when it picks 4K or a crop, and back on for 2K."
-        : "Keep: Dynamic resolution never touches it. While it is on, 4K is not used.");
       buildOptionButtons("settingsModeLadderOptions", [
         { label: "Off", value: "Off", enabled: !busy },
         { label: "On", value: "On", enabled: !busy },
@@ -9919,7 +10093,9 @@ std::string_view webControlPageHtml()
           : (active ? "On: changing FPS switches resolution."
             : "On, but not in use now: it works in CinemaDNG and MLV video, and waits for the next FPS change after you pick a mode by hand.")));
 
-      const ladderLine = active ? String(snapshot.ladder_text || "") : "";
+      const runningStep = active && server && Array.isArray(server.steps)
+        ? server.steps[(Number(server.running_resolution) || Number(snapshot.ladder_resolution) || 0) - 1] : null;
+      const ladderLine = active ? ladderRunningLine(String(snapshot.ladder_text || ""), ladderLogOn(runningStep, snapshot)) : "";
       setText("settingsModeLadderNow", ladderLine || ladderSnapshotLine(snapshot) + (enabled ? " (Dynamic resolution not in use)" : " (Dynamic resolution off)"));
       const limitWhy = String(snapshot.limit_why || "");
       setText("settingsModeLadderNowNote", (enabled ? limitWhy : ("Off: the camera keeps your mode. " + limitWhy).trim())
