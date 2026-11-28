@@ -5838,7 +5838,7 @@ std::string_view webControlPageHtml()
                   <span class="input-label">Log</span>
                   <div class="pill-grid" id="settingsCdngLogOptions"></div>
                   <p class="settings-card-copy" id="settingsCdngLogNote">Linear storage.</p>
-                  <span class="subtle-note">Makes Clear HDR 16-bit files a quarter smaller. Costs 2 to 3 fps in 4K and 0 fps at 2K; SDR is unchanged.</span>
+                  <span class="subtle-note">Makes Clear HDR 16-bit files a quarter smaller. Costs 2 to 3 fps in 4K and 0 fps in HD; SDR is unchanged.</span>
                 </label>
               </div>
               <div class="settings-field-grid hidden" id="settingsBufferModeField" data-search="buffer ram frames queue safety stop dropped">
@@ -7056,7 +7056,7 @@ std::string_view webControlPageHtml()
                 <div class="select-topline">
                   <span>Preview temporal denoise</span>
                 </div>
-                <span class="subtle-note">Costs about 5 fps and drops frames in every 4K mode; leave it off while recording 4K. At 2K it costs 0 fps.</span>
+                <span class="subtle-note">Costs about 5 fps and drops frames in every 4K mode; leave it off while recording 4K. In HD it costs 0 fps.</span>
                 <div class="pill-grid" id="settingsPreviewTdnOptions"></div>
               </section>
               <section class="select-block">
@@ -7070,7 +7070,7 @@ std::string_view webControlPageHtml()
                 <div class="select-topline">
                   <span>Frame-rate phase lock</span>
                 </div>
-                <span class="subtle-note">Nudges the sensor's frame timing to follow the Pi's clock. Costs about 1 fps at the limit of 4K Clear HDR and Log; 0 fps at 2K and in lossless modes. Use it when you sync to something.</span>
+                <span class="subtle-note">Nudges the sensor's frame timing to follow the Pi's clock. Costs about 1 fps at the limit of 4K Clear HDR and Log; 0 fps in HD and in lossless modes. Use it when you sync to something.</span>
                 <div class="pill-grid" id="settingsFpsPhaseLockOptions"></div>
               </section>
               <section class="select-block" data-search="frames per folder part split clip folder dng take long">
@@ -8919,7 +8919,7 @@ std::string_view webControlPageHtml()
     function ladderCropAreaFor() {
       return sensorNameLower(modesSnapshot()).indexOf("imx283") !== -1 ? { width: 5472, height: 3648 } : ladderCropArea;
     }
-    const ladderGroups = [["chdr", "4K Clear HDR"], ["4k", "4K"], ["crop", "4K crops"], ["2k", "2K binned"]];
+    const ladderGroups = [["chdr", "4K Clear HDR"], ["4k", "4K"], ["crop", "4K crops"], ["2k", "HD binned"]];
     // The IMX283's groups (design §5.3): by binning, the 1x1 readout split into the full frame and its windows.
     const imx283LadderGroups = [["full", "5.5K full frame"], ["win", "5.5K windows (1×1)"], ["bin2", "2.7K 2×2 binned"],
       ["bin3", "1.8K 3×3 binned"]];
@@ -9099,7 +9099,7 @@ std::string_view webControlPageHtml()
     }
 
     // Size, class, then the aspect ratio when it is not 16:9, then the depth: "4K Clear HDR 16-bit",
-    // "4K SDR 12-bit", "4K SDR 2.39:1 12-bit", "2K SDR binned 12-bit", "2K SDR binned 2.39:1 12-bit".
+    // "4K SDR 12-bit", "4K SDR 2.39:1 12-bit", "HD binned 12-bit", "HD binned 2.39:1 12-bit".
     function ladderModeName(mode) {
       const shown = modesSnapshot();
       if (imx585Selected(shown))
@@ -9115,7 +9115,7 @@ std::string_view webControlPageHtml()
       if (!cropIn && mode.width === 3840)
         return "4K " + (aspect === "16:9" ? "" : aspect + " ") + bits;
       if (!cropIn && mode.width === 1920)
-        return "2K binned " + (aspect === "16:9" ? "" : aspect + " ") + bits;
+        return "HD binned " + (aspect === "16:9" ? "" : aspect + " ") + bits;
       return ladderSizeText(mode) + (cropIn ? " crop in" : "") + (aspect === "16:9" ? "" : " " + aspect) + " " + bits;
     }
 
