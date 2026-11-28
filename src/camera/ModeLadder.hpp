@@ -242,6 +242,12 @@ inline std::string aspectsText(const std::vector<std::string> &aspects)
 struct PoolEntry {
     Rung mode;
     RungState state;
+    // The limits table's estimate for this mode on the storage in use (current levers and Log, the compression
+    // Dynamic resolution would use for it): storageFps < 0 = no estimate (no row, cannot run, not a Pi 5).
+    double storageFps = -1.0;
+    unsigned storageMinutes = 0;
+    std::string storageBasis;   // measured | derived | probable
+    std::string storage;        // nvme | ssd
 };
 
 // What the Dynamic resolution pane shows about one step beside its cap: the table's own number and where it comes
@@ -355,7 +361,11 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
     }
     out += "],\"pool\":[";
     for (size_t i = 0; i < pool.size(); ++i)
-        out += std::string(i ? "," : "") + "{" + mode(pool[i].mode, pool[i].state) + "}";
+        out += std::string(i ? "," : "") + "{" + mode(pool[i].mode, pool[i].state) +
+               (pool[i].storageFps >= 0.0
+                    ? ",\"storage_fps\":" + number(pool[i].storageFps) + ",\"storage_minutes\":" + std::to_string(pool[i].storageMinutes) +
+                          ",\"storage_basis\":" + quote(pool[i].storageBasis) + ",\"storage\":" + quote(pool[i].storage)
+                    : std::string()) + "}";
     out += "],\"errors\":" + list(errors) + ",\"warnings\":" + list(warnings) + ",\"target_minutes\":" + std::to_string(targetMinutes) +
            ",\"levers\":[";
     for (size_t i = 0; i < levers.size(); ++i) {

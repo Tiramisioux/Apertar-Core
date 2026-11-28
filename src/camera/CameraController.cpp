@@ -12486,7 +12486,19 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         single.rungs.push_back(rung);
         ladder::RungState poolState = ladderStatesLocked(single, settings_).front();
         fillRungExtrasLocked(poolState, rung);
-        pool.push_back({ rung, poolState });
+        ladder::PoolEntry entry{ rung, poolState };
+        if (poolState.usable && context.board == sustained::Board::Pi5) {   // the table's estimate on this storage
+            const std::string compression = ladder::effectiveCompression(rung);
+            const sustained::Cap cap = sustained::capFor(stepContextLocked(context, rung, settings_), limitModeLocked(rung),
+                                                         poolState.modeCeiling, compression.c_str());
+            if (cap.row.found) {
+                entry.storageFps = cap.fps;
+                entry.storageMinutes = cap.row.minutes;
+                entry.storageBasis = sustained::labelName(cap.row.label);
+                entry.storage = context.storage == sustained::Kind::Nvme ? "nvme" : "ssd";
+            }
+        }
+        pool.push_back(entry);
     }
     std::vector<ladder::Lever> leverList;
     for (const auto &entry : levers)

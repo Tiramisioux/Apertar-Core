@@ -9666,7 +9666,8 @@ std::string_view webControlPageHtml()
         if (typeof lever.optimal === "boolean") {
           const off = lever.on !== lever.optimal;
           head.appendChild(createDomElement("div", "ladder-lever-best" + (off ? " off-best" : ""),
-            "Best: " + (lever.optimal ? "on" : "off") + (off ? " (not at its best)" : "")));
+            // "Recommended: On ✓" when it is set that way, "Recommended: On (now Off)" when it is not.
+            "Recommended: " + (lever.optimal ? "On" : "Off") + (off ? " (now " + (lever.on ? "On" : "Off") + ")" : " ✓")));
         }
         block.appendChild(head);
         const pills = createDomElement("div", "pill-grid two-col");
@@ -9818,9 +9819,23 @@ std::string_view webControlPageHtml()
       item.appendChild(frame);
       const text = createDomElement("div", "ladder-pool-text");
       text.appendChild(createDomElement("div", "ladder-pool-name", name));
-      text.appendChild(createDomElement("div", "ladder-pool-meta", ladderSizeText(mode) + " · " + ladderAspectText(mode) + " · "
+      // The limits table's estimate on the storage in use (Core: storage_fps, absent when there is none), e.g.
+      // "storage max 40 fps (NVMe)"; a number from takes shorter than the target says how long they were.
+      const storageFps = Number(entry.storage_fps);
+      const hasStorage = entry.storage_fps !== undefined && Number.isFinite(storageFps) && ceiling > 0;
+      const storageName = entry.storage === "nvme" ? "NVMe" : entry.storage === "ssd" ? "SSD" : "storage";
+      const storageMinutes = Number(entry.storage_minutes) || 0;
+      const target = Number(state.ladderServer && state.ladderServer.target_minutes) || 25;
+      const storageText = !hasStorage ? ""
+        : " · " + (storageFps > 0 ? "storage max " + storageFps + " fps" : "storage: drops frames") + " (" + storageName
+          + (storageMinutes > 0 && storageMinutes < target ? ", " + storageMinutes + " min" : "") + ")";
+      const meta = createDomElement("div", "ladder-pool-meta", ladderSizeText(mode) + " · " + ladderAspectText(mode) + " · "
         + (ladderClassName(mode) ? ladderClassName(mode) + " · " : "") + (ceiling > 0 ? "sensor max " + ceiling + " fps" : "cannot record")
-        + (crop.cropIn ? " · crop in" : "") + " · " + ladderFrameMB(mode, "none").toFixed(1) + " MB/frame"));
+        + storageText + (crop.cropIn ? " · crop in" : "") + " · " + ladderFrameMB(mode, "none").toFixed(1) + " MB/frame");
+      if (hasStorage)
+        meta.title = "Limits table (" + (entry.storage_basis || "measured") + "), " + (storageMinutes || target) + "-minute takes on this "
+          + storageName + ", " + (entry.compression || "") + ", with the levers and Log as set now.";
+      text.appendChild(meta);
       if (why)
         text.appendChild(createDomElement("div", "ladder-pool-why", why));
       item.appendChild(text);
