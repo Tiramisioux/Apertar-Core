@@ -268,6 +268,7 @@ private:
     sustained::Context stepContextLocked(const sustained::Context &context, const ladder::Rung &rung, const CaptureSettings &settings) const;
     std::vector<ladder::Rung> poolModesLocked() const;
     std::vector<ladder::Rung> enabledModesLocked(const ladder::Ladder &list) const;
+    std::vector<std::pair<ladder::Lever, std::function<void(sustained::Context &)>>> ladderLeversLocked() const;
     std::vector<ladder::Candidate> candidatesLocked(const ladder::Ladder &list, const CaptureSettings &base) const;
     bool probedModeLocked(const ladder::Rung &rung, SensorMode *mode) const;
     void fillClipNameExampleLocked(CaptureSettings &out) const;

@@ -211,7 +211,7 @@ struct CaptureSettings {
     std::string dynresModes;
     std::string dynresAspects;
     std::string dynresOrder = "auto";   // dynres_order: auto = the table's order, manual = the saved order of dynres_modes
-    bool dynresTdnOff = false;       // dynres_tdn=off_in_4k: Dynamic resolution turns preview temporal denoise off for an unbinned mode (4K, crops)
+    bool dynresTdnOff = true;        // dynres_tdn=off_in_4k (the default: the optimal lever position): Dynamic resolution turns preview temporal denoise off for an unbinned mode (4K, crops)
     bool dynresTdnRestore = false;   // it did, so it turns it back on for a binned mode; the operator's own switch ends this
     uint32_t rawBitDepth = 12;
     bool clearHdr = false;

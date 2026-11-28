@@ -401,6 +401,33 @@ int main()
                   "toJson: over_measured when the step runs above its suggested cap");
             i1.overMeasured = false;
             check(contains(toJson(l1, { st1 }, 0, { i1 }, {}, {}, {}), "\"over_measured\":false"), "toJson: not over_measured at or under the cap");
+
+            // E7, E8: the levers and each step's lever_caps, after the existing keys.
+            i1.leverCaps = { { "phase_lock", 25 }, { "aids", 24 } };
+            Lever lock;
+            lock.name = "phase_lock";
+            lock.label = "Frame-rate phase lock";
+            lock.on = true;
+            lock.setOn = "{\"cmd\":\"set_fps_phase_lock\",\"enabled\":\"true\"}";
+            lock.setOff = "{\"cmd\":\"set_fps_phase_lock\",\"enabled\":\"false\"}";
+            lock.effect = "costs 1 fps";
+            lock.basis = "derived";
+            Lever aids;
+            aids.name = "aids";
+            aids.optimal = true;
+            aids.setOff = "[{\"cmd\":\"set_focus_peaking_enabled\",\"enabled\":\"false\"},{\"cmd\":\"set_zebra_enabled\",\"enabled\":\"false\"}]";
+            const std::string json = toJson(l1, { st1 }, 0, { i1 }, {}, {}, {}, { lock, aids }, 25);
+            check(contains(json, "\"log_available\":false,\"lever_caps\":{\"phase_lock\":25,\"aids\":24}}"),
+                  "toJson: lever_caps after log_available, only the levers that change the step");
+            check(contains(json, "\"warnings\":[],\"target_minutes\":25,\"levers\":[{\"name\":\"phase_lock\",\"label\":\"Frame-rate phase lock\","
+                                 "\"on\":true,\"optimal\":false,\"set_on\":{\"cmd\":\"set_fps_phase_lock\",\"enabled\":\"true\"},"
+                                 "\"set_off\":{\"cmd\":\"set_fps_phase_lock\",\"enabled\":\"false\"},\"effect\":\"costs 1 fps\",\"basis\":\"derived\"}"),
+                  "toJson: target_minutes and levers with set_on and set_off as sent");
+            check(contains(json, "\"set_off\":[{\"cmd\":\"set_focus_peaking_enabled\"") && json.back() == '}',
+                  "toJson: a lever that needs two commands carries an array");
+            check(contains(toJson(l1, { st1 }, 0, { StepInfo() }, {}, {}, {}), "\"lever_caps\":{}}") &&
+                      contains(toJson(l1, { st1 }, 0, { StepInfo() }, {}, {}, {}), ",\"target_minutes\":25,\"levers\":[]}"),
+                  "toJson: no levers, an empty lever_caps and levers");
         }
         // enable_mode adds a mode with auto fields.
         std::vector<Rung> list;

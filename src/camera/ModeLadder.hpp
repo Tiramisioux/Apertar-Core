@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace apertar::ladder {
@@ -254,13 +255,28 @@ struct StepInfo {
     bool logEffective = false;                // Log in this step: the step's own, else the camera's
     bool logAvailable = false;                // the format can carry Log
     bool overMeasured = false;                // the step runs above the table's cap now (an UPTO above it is flagged by the step's own fields)
+    std::vector<std::pair<std::string, double>> leverCaps;   // lever name -> this step's suggested cap with only that lever flipped (only levers that change it)
+};
+
+// A switch that moves the table's numbers; the camera or the application owns it and the operator flips it with
+// existing commands. setOn and setOff are JSON as sent: one command object, or an array of them to send in order.
+struct Lever {
+    std::string name;       // tdn_off_in_4k, phase_lock, aids, split
+    std::string label;
+    bool on = false;
+    bool optimal = false;   // the position that gives the table its best numbers; the suggested ladder's default
+    std::string setOn;
+    std::string setOff;
+    std::string effect;
+    std::string basis;      // measured, derived, probable or unconfirmed
 };
 
 // The get_mode_ladder / set_mode_ladder reply. running = 0-based rung index, -1 = off the ladder. info = one entry
 // per rung of l, for the "steps" list.
 inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int running,
                           const std::vector<StepInfo> &info, const std::vector<PoolEntry> &pool,
-                          const std::vector<std::string> &errors, const std::vector<std::string> &warnings)
+                          const std::vector<std::string> &errors, const std::vector<std::string> &warnings,
+                          const std::vector<Lever> &levers = {}, unsigned targetMinutes = 25)
 {
     const auto quote = [](const std::string &t) {  // labels and messages come from this file: ASCII
         std::string out = "\"";
@@ -327,13 +343,25 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
                ",\"compression_set\":" + quote(r.compressionSet) + ",\"compression_suggested\":" + quote(info[i].compressionSuggested) +
                ",\"compression\":" + quote(effectiveCompression(r)) + ",\"ceilings\":" + ceilings(s[i]) +
                ",\"log_set\":\"" + logSet + "\",\"log\":" + (info[i].logEffective ? "true" : "false") +
-               ",\"log_available\":" + (info[i].logAvailable ? "true" : "false") + "}";
+               ",\"log_available\":" + (info[i].logAvailable ? "true" : "false") + ",\"lever_caps\":{";
+        for (size_t k = 0; k < info[i].leverCaps.size(); ++k)
+            out += std::string(k ? "," : "") + quote(info[i].leverCaps[k].first) + ":" + number(info[i].leverCaps[k].second);
+        out += "}}";
         from = std::max(from, ceiling);
     }
     out += "],\"pool\":[";
     for (size_t i = 0; i < pool.size(); ++i)
         out += std::string(i ? "," : "") + "{" + mode(pool[i].mode, pool[i].state) + "}";
-    return out + "],\"errors\":" + list(errors) + ",\"warnings\":" + list(warnings) + "}";
+    out += "],\"errors\":" + list(errors) + ",\"warnings\":" + list(warnings) + ",\"target_minutes\":" + std::to_string(targetMinutes) +
+           ",\"levers\":[";
+    for (size_t i = 0; i < levers.size(); ++i) {
+        const Lever &v = levers[i];
+        out += std::string(i ? "," : "") + "{\"name\":" + quote(v.name) + ",\"label\":" + quote(v.label) +
+               ",\"on\":" + (v.on ? "true" : "false") + ",\"optimal\":" + (v.optimal ? "true" : "false") +
+               ",\"set_on\":" + v.setOn + ",\"set_off\":" + v.setOff +
+               ",\"effect\":" + quote(v.effect) + ",\"basis\":" + quote(v.basis) + "}";
+    }
+    return out + "]}";
 }
 
 // The saved rungs that are modes of this sensor, in saved order. A saved rung the sensor lacks is a mode of another

@@ -12331,9 +12331,72 @@ std::vector<ladder::Rung> CameraController::poolModesLocked() const
     return pool;
 }
 
+// The levers that move the table's numbers, with the context change each one makes when it is flipped. The camera owns
+// TDN and phase lock; the application pushes aids and the split (setLadderContext). Existing commands only: a set_on or
+// set_off with several commands is an array to send in order.
+std::vector<std::pair<ladder::Lever, std::function<void(sustained::Context &)>>> CameraController::ladderLeversLocked() const
+{
+    std::vector<std::pair<ladder::Lever, std::function<void(sustained::Context &)>>> out;
+    {
+        ladder::Lever v;
+        v.name = "tdn_off_in_4k";
+        v.label = "Preview denoise off in 4K";
+        v.on = modeLadder_.tdnOff;
+        v.optimal = true;
+        v.setOn = "{\"cmd\":\"set_mode_ladder\",\"tdn\":\"off_in_4k\"}";
+        v.setOff = "{\"cmd\":\"set_mode_ladder\",\"tdn\":\"keep\"}";
+        v.effect = "Preview temporal denoise on drops frames at every rate in an unbinned mode (4K and crops). With this on, "
+                   "Dynamic resolution turns it off for those modes and back on in 2K.";
+        v.basis = "measured";
+        const bool tdnOff = modeLadder_.tdnOff;
+        const bool tdn = settings_.previewTdn, restore = settings_.dynresTdnRestore, recording = recording_;
+        out.push_back({ v, [=](sustained::Context &ctx) { ctx.tdn = tdnOff ? (tdn || restore) : (tdn && recording); } });
+    }
+    {
+        ladder::Lever v;
+        v.name = "phase_lock";
+        v.label = "Frame-rate phase lock";
+        v.on = settings_.fpsPhaseLock;
+        v.optimal = false;
+        v.setOn = "{\"cmd\":\"set_fps_phase_lock\",\"enabled\":\"true\"}";
+        v.setOff = "{\"cmd\":\"set_fps_phase_lock\",\"enabled\":\"false\"}";
+        v.effect = "Phase lock costs a back-end mode (4K Clear HDR, 4K uncompressed) 1 fps.";
+        v.basis = "derived";
+        out.push_back({ v, [](sustained::Context &ctx) { ctx.lock = !ctx.lock; } });
+    }
+    {
+        ladder::Lever v;
+        v.name = "aids";
+        v.label = "Focus peaking and zebra";
+        v.on = ladderContext_.aidsOn;
+        v.optimal = true;
+        v.setOn = "{\"cmd\":\"set_focus_peaking_enabled\",\"enabled\":\"true\"}";
+        v.setOff = "[{\"cmd\":\"set_focus_peaking_enabled\",\"enabled\":\"false\"},{\"cmd\":\"set_zebra_enabled\",\"enabled\":\"false\"}]";
+        v.effect = "With peaking and zebra both off a back-end mode drops frames sooner (about 1 fps); the cause is unconfirmed.";
+        v.basis = "derived";
+        out.push_back({ v, [](sustained::Context &ctx) { ctx.aidsOn = !ctx.aidsOn; } });
+    }
+    if (ladderContext_.fatLike) {
+        ladder::Lever v;
+        v.name = "split";
+        v.label = "Split long takes";
+        v.on = ladderContext_.splitOn;
+        v.optimal = true;
+        v.setOn = "{\"cmd\":\"set_frames_per_folder\",\"mode\":\"auto\"}";
+        v.setOff = "{\"cmd\":\"set_frames_per_folder\",\"mode\":\"off\"}";
+        v.effect = "On exFAT and FAT one folder for the whole take slows file creation: with the split off, takes over " +
+                   std::to_string(sustained::kTargetMinutes) + " minutes slow down above " + sustained::wholeFps(sustained::flatFolderMaxFps()) +
+                   " fps.";
+        v.basis = "derived";
+        out.push_back({ v, [](sustained::Context &ctx) { ctx.splitOn = !ctx.splitOn; } });
+    }
+    return out;
+}
+
 std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, const std::vector<std::string> &errors,
                                                    const std::vector<std::string> &warnings) const
 {
+    const auto levers = ladderLeversLocked();
     // The enabled modes in the order Dynamic resolution tries them (the table's, or the saved one), with the step each serves.
     const std::vector<ladder::Candidate> candidates = candidatesLocked(draft, settings_);
     const sustained::Context context = limitContextLocked(settings_);
@@ -12370,6 +12433,16 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         const bool runningStep = c.usable && c.mode.width == settings_.resolution.width && c.mode.height == settings_.resolution.height &&
             c.mode.bits == settings_.rawBitDepth && c.mode.clearHdr == settings_.clearHdr;
         step.overMeasured = runningStep && cap.row.found && settings_.fps > step.upToSuggested + 0.0005;   // running above the table's step
+        if (c.usable) {   // what the step's suggested cap would be with only one lever flipped
+            for (const auto &[lever, flip] : levers) {
+                sustained::Context flipped = context;
+                flip(flipped);
+                const double with = sustained::capFor(stepContextLocked(flipped, c.mode, settings_), limitMode, state.modeCeiling,
+                                                      stepCompression.c_str()).fps;
+                if (std::abs(with - cap.fps) > 0.0005)
+                    step.leverCaps.emplace_back(lever.name, with);
+            }
+        }
         step.neverUsed = !c.usable || c.cap <= 0.0 || c.cap <= reached + 0.0005;
         step.why = c.usable ? sustained::whyText(stepContext, limitMode, cap, state.modeCeiling)
                             : sustained::modeName(limitMode) + " cannot run in this format; it is skipped.";
@@ -12404,7 +12477,10 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
         fillRungExtrasLocked(poolState, rung);
         pool.push_back({ rung, poolState });
     }
-    return ladder::toJson(shown, states, running, info, pool, errors, allWarnings);
+    std::vector<ladder::Lever> leverList;
+    for (const auto &entry : levers)
+        leverList.push_back(entry.first);
+    return ladder::toJson(shown, states, running, info, pool, errors, allWarnings, leverList, sustained::kTargetMinutes);
 }
 
 std::string CameraController::modeLadderJson() const

@@ -381,6 +381,13 @@ int main()
               "4K Clear HDR 16-bit + Log lossless: 14 fps, 30 minutes, measured, encoder");
         Context lock = log;
         lock.lock = true;
+        Context unlocked = lock;
+        unlocked.lock = false;
+        check(same(capFor(lock, k4kHdr16, 30.0).fps, 24.0) && same(capFor(unlocked, k4kHdr16, 30.0).fps, 25.0),
+              "lever flip: phase lock on gives 4K Clear HDR 16-bit + Log 24, off 25 (lever_caps.phase_lock)");
+        Context noAids = unlocked;
+        noAids.aidsOn = false;
+        check(same(capFor(noAids, k4kHdr16, 30.0).fps, 24.0), "lever flip: aids off gives 24 (lever_caps.aids)");
         check(same(capFor(lock, k4kHdr16, 30.0, "lossless_jpeg").limit, 14.0) && same(capFor(lock, k4kHdr16, 30.0, "none").limit, 24.0),
               "phase lock costs the back-end cell 1 fps, not the encoder cell");
         const Limit dropped = cell(log, k4kSdr12, "none");
