@@ -12454,6 +12454,21 @@ bool CameraController::setModeLadder(const std::optional<std::string> &rungs, st
     if (rungs) {
         if (!parseList(*rungs, draft.rungs))
             return false;
+        // The WebUI sends the steps it shows: this sensor's modes of the running frame shape (candidatesLocked).
+        // Saved modes of another shape or another sensor are not in that list; they stay as saved, after it, so a
+        // reorder or a menu edit in 16:9 does not drop the 4:3 modes.
+        const double aspect = settings_.resolution.height
+            ? double(settings_.resolution.width) / settings_.resolution.height : 0.0;
+        const std::vector<ladder::RungState> savedStates = ladderStatesLocked(modeLadder_, settings_);
+        for (size_t i = 0; i < modeLadder_.rungs.size(); ++i) {
+            const ladder::Rung &saved = modeLadder_.rungs[i];
+            const bool sent = std::any_of(draft.rungs.begin(), draft.rungs.end(),
+                                          [&saved](const ladder::Rung &r) { return ladder::sameMode(r, saved); });
+            const bool shown = aspect > 0.0 && saved.height > 0 && i < savedStates.size() && savedStates[i].valid &&
+                std::abs(double(saved.width) / saved.height / aspect - 1.0) <= 0.02;
+            if (!sent && !shown)
+                draft.rungs.push_back(saved);
+        }
         listGiven = true;
     }
     // One mode in or out of the enabled list, at any time outside a take: no order, no threshold, nothing else to
