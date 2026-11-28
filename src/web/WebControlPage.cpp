@@ -5731,7 +5731,7 @@ std::string_view webControlPageHtml()
               <div class="field-stack">
                 <span class="input-label">Bracketing</span>
                 <div class="pill-grid two-col" id="settingsStillBracketingOptions"></div>
-                <p class="settings-card-copy">Three shots below, at and above the base exposure using EV Offset, with fixed ISO and white balance. Replaces Burst; not used for timelapse.</p>
+                <p class="settings-card-copy">Three shots below, at and above the base exposure using EV Offset, with fixed ISO and white balance. Replaces Burst; separate from timelapse.</p>
               </div>
               <div class="settings-field-grid">
                 <label class="field-stack">
@@ -5766,7 +5766,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Sound Recorder</h3>
-                  <p class="settings-card-copy" id="settingsSoundRecorderNote">Record WAV only audio</p>
+                  <p class="settings-card-copy" id="settingsSoundRecorderNote">Record WAV audio</p>
                 </div>
                 <div class="online-pill" id="settingsSoundRecorderValue">Off</div>
               </div>
@@ -5816,7 +5816,7 @@ std::string_view webControlPageHtml()
                   <option value="p3_d60_linear">P3-D60 / Linear</option>
                   <option value="davinci_intermediate">DaVinci Wide Gamut / Intermediate</option>
                 </select>
-                <p class="settings-card-copy" id="settingsCdngPreviewColorNote">Preview only, including HDMI and WebUI. DNG stays sensor RAW; Resolve decoding is unchanged.</p>
+                <p class="settings-card-copy" id="settingsCdngPreviewColorNote">Applies to the preview, including HDMI and WebUI. DNG stays sensor RAW; Resolve decoding stays as is.</p>
               </div>
               <div class="settings-field-grid" id="settingsCdngCompressionField">
                 <label class="field-stack field-span-2" id="settingsCdngCompressionLockField">
@@ -5834,7 +5834,7 @@ std::string_view webControlPageHtml()
                   <span class="input-label">Log</span>
                   <div class="pill-grid" id="settingsCdngLogOptions"></div>
                   <p class="settings-card-copy" id="settingsCdngLogNote">Linear storage.</p>
-                  <span class="subtle-note">Makes Clear HDR 16-bit files a quarter smaller but costs 2 to 3 fps in 4K. No effect in SDR, no cost at 2K.</span>
+                  <span class="subtle-note">Makes Clear HDR 16-bit files a quarter smaller. Costs 2 to 3 fps in 4K and 0 fps at 2K; SDR is unchanged.</span>
                 </label>
               </div>
               <div class="settings-field-grid hidden" id="settingsBufferModeField" data-search="buffer ram frames queue safety stop dropped">
@@ -5872,7 +5872,7 @@ std::string_view webControlPageHtml()
               <div class="field-stack">
                 <span class="input-label">Pills</span>
                 <div id="clipNamePalette"></div>
-                <p class="settings-card-copy">Drag a pill into the name, or tap it to add it at the end. Drag a pill inside the name to reorder, out of it (or tap the x) to remove. Double-click a text pill to edit it. Empty parts (Log off) drop their separator. The clip number is always kept.</p>
+                <p class="settings-card-copy">Drag a pill into the name, or tap it to add it at the end. Drag a pill inside the name to reorder, out of it (or tap the x) to remove. Double-click a text pill to edit it. Empty parts (Log off) drop their separator. The clip number stays in the name.</p>
               </div>
               <div class="field-stack">
                 <div id="clipNamePreview"></div>
@@ -6065,7 +6065,7 @@ std::string_view webControlPageHtml()
               <div class="ladder-box">
                 <div class="ladder-box-text">
                   <div class="ladder-box-title">Dynamic resolution</div>
-                  <div class="subtle-note" id="settingsModeLadderSwitchNote">Off: changing FPS never switches resolution.</div>
+                  <div class="subtle-note" id="settingsModeLadderSwitchNote">Off: the resolution stays as set when the FPS changes.</div>
                 </div>
                 <div class="pill-grid ladder-pair" id="settingsModeLadderOptions"></div>
               </div>
@@ -6079,12 +6079,12 @@ std::string_view webControlPageHtml()
               </div>
               <div class="field-stack ladder-dim">
                 <span class="input-label">During a take</span>
-                <span class="ladder-row-range">FPS stops at the running resolution's sensor limit; the measured limits only choose the resolution. Resolutions change between takes only, with a short preview blink.</span>
+                <span class="ladder-row-range">FPS stops at the running resolution's sensor limit; the measured limits choose the resolution. Resolutions change between takes, with a short preview blink.</span>
               </div>
               <div class="field-stack ladder-dim">
                 <div class="ladder-list-head">
                   <span class="input-label">Steps</span>
-                  <span class="ladder-note">Best picture first. Measured take lengths, hot drive.</span>
+                  <span class="ladder-note">Highest picture quality first. Measured take lengths, hot drive.</span>
                 </div>
                 <div class="ladder-order hidden" id="settingsModeLadderOrderBar">
                   <span class="ladder-order-text" id="settingsModeLadderOrder"></span>
@@ -6114,7 +6114,7 @@ std::string_view webControlPageHtml()
 
             <div class="stack" id="settingsFavoriteControls">
               <div class="settings-card">
-                <div class="preset-empty">No favorites selected yet. Add some below to build your quick access tab.</div>
+                <div class="preset-empty">Add favorites below to build your quick access tab.</div>
               </div>
             </div>
 
@@ -6126,7 +6126,7 @@ std::string_view webControlPageHtml()
                 </div>
               </div>
               <div class="preset-list" id="settingsFavoriteList">
-                <div class="preset-empty">No favorites selected yet.</div>
+                <div class="preset-empty">Select favorites below.</div>
               </div>
             </div>
 
@@ -6174,7 +6174,7 @@ std::string_view webControlPageHtml()
                   <span class="capture-value" id="settingsHdmi0Value">--</span>
                 </div>
               </div>
-              <span class="subtle-note">A connected WebUI costs about 0.5 fps, only at the limit of 4K Clear HDR. Close it on the shoot day.</span>
+              <span class="subtle-note">A connected WebUI costs about 0.5 fps at the limit of 4K Clear HDR. Close it on the shoot day.</span>
               <div class="field-stack">
                 <span class="input-label">Recording frame</span>
                 <div class="pill-grid" id="settingsRecordingFrameOptions"></div>
@@ -6191,7 +6191,7 @@ std::string_view webControlPageHtml()
               <div class="field-stack" data-search="audio outline red recording indicator wav">
                 <span class="input-label">Audio recording outline</span>
                 <div class="pill-grid" id="settingsAudioRecordedOutlineOptions"></div>
-                <span class="subtle-note">A faint red outline on the audio meter when sound is recorded with the clips. Touch UI and HDMI only.</span>
+                <span class="subtle-note">A faint red outline on the audio meter when sound is recorded with the clips. Shown on the Touch UI and HDMI.</span>
               </div>
             </div>
 
@@ -6266,7 +6266,7 @@ std::string_view webControlPageHtml()
                     <span>Focus peaking</span>
                   </div>
                   <div class="pill-grid" id="settingsFocusPeakingOptions"></div>
-                  <span class="subtle-note">No measured cost. At the limit of 4K Clear HDR the camera lost fewer frames with it on. Leave it on.</span>
+                  <span class="subtle-note">Measured cost: 0 fps. At the limit of 4K Clear HDR the camera lost fewer frames with it on. Leave it on.</span>
                 </section>
                 <div class="settings-field-grid">
                   <div class="field-stack">
@@ -6286,7 +6286,7 @@ std::string_view webControlPageHtml()
                     <span>Zebra</span>
                   </div>
                   <div class="pill-grid" id="settingsZebraOptions"></div>
-                  <span class="subtle-note">No measured cost. At the limit of 4K Clear HDR the camera lost fewer frames with it on. Leave it on.</span>
+                  <span class="subtle-note">Measured cost: 0 fps. At the limit of 4K Clear HDR the camera lost fewer frames with it on. Leave it on.</span>
                 </section>
                 <div class="settings-field-grid">
                   <div class="field-stack">
@@ -6431,7 +6431,7 @@ std::string_view webControlPageHtml()
                     <span>Record Audio</span>
                   </div>
                   <div class="pill-grid" id="settingsRecordAudioOptions"></div>
-                  <span class="subtle-note">Costs under 1 fps, only at the limit of 4K Clear HDR. Record sound as you like; at the limit, turning it off gains about 1 fps.</span>
+                  <span class="subtle-note">Costs under 1 fps at the limit of 4K Clear HDR. Record sound as you like; at the limit, turning it off gains about 1 fps.</span>
                 </section>
               </div>
 
@@ -6476,7 +6476,7 @@ std::string_view webControlPageHtml()
                 <div class="field-stack field-span-2">
                   <label class="input-label" for="settingsAudioOutputDeviceSelect">Output Device</label>
                   <select class="settings-select" id="settingsAudioOutputDeviceSelect"></select>
-                  <span class="subtle-note" id="settingsAudioOutputNote">Choose where live monitoring should play back.</span>
+                  <span class="subtle-note" id="settingsAudioOutputNote">Choose where live monitoring plays.</span>
                 </div>
               </div>
             </div>
@@ -6538,7 +6538,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Controls Transparency</h3>
-                  <p class="settings-card-copy">Fade only the camera page control backgrounds while keeping text readable.</p>
+                  <p class="settings-card-copy">Fades the camera page control backgrounds; text stays readable.</p>
                 </div>
               </div>
               <div class="settings-field-grid">
@@ -6633,7 +6633,7 @@ std::string_view webControlPageHtml()
               </div>
               <div class="settings-action-row">
                 <button class="secondary-button" id="ejectMediaButton" type="button">Eject Media</button>
-                <span class="subtle-note">Unmounts current media and prepares removable media for safe removal.</span>
+                <span class="subtle-note">Unmounts current media and prepares removable media for removal.</span>
               </div>
               <div class="settings-action-row" id="clipSplitRow" hidden>
                 <span class="input-label">Split long takes (frames per folder)</span>
@@ -6712,7 +6712,7 @@ std::string_view webControlPageHtml()
               <div class="settings-action-row" id="storagePrerollAutoRow" hidden>
                 <span class="input-label">Automatic pre-roll</span>
                 <div class="pill-grid" id="storagePrerollAutoOptions"></div>
-                <span class="subtle-note" id="storagePrerollAutoNote">On: runs when Core starts and when a card is inserted or formatted. Off: only the button runs it.</span>
+                <span class="subtle-note" id="storagePrerollAutoNote">On: runs when Core starts and when a card is inserted or formatted. Off: the button runs it.</span>
               </div>
               <div class="subtle-note" id="storagePrerollLast" hidden></div>
             </div>
@@ -6728,29 +6728,29 @@ std::string_view webControlPageHtml()
                 <div class="select-topline">
                   <span>Preview temporal denoise</span>
                 </div>
-                <span class="subtle-note">Costs about 5 fps and drops frames in every 4K mode; leave it off while recording 4K. No cost at 2K.</span>
+                <span class="subtle-note">Costs about 5 fps and drops frames in every 4K mode; leave it off while recording 4K. At 2K it costs 0 fps.</span>
                 <div class="pill-grid" id="settingsPreviewTdnOptions"></div>
               </section>
               <section class="select-block">
                 <div class="select-topline">
                   <span>Trim the recording drive</span>
                 </div>
-                <span class="subtle-note" id="settingsMediaTrimNote">Tells the drive which space is free after deletes and when it is mounted, so it never has to erase while you record. Deleted takes cannot be recovered afterwards.</span>
+                <span class="subtle-note" id="settingsMediaTrimNote">Tells the drive which space is free after deletes and when it is mounted, so recording writes into space that is already cleared. Deleted takes are gone for good.</span>
                 <div class="pill-grid" id="settingsMediaTrimOptions"></div>
               </section>
               <section class="select-block" data-dual-tie="shared">
                 <div class="select-topline">
                   <span>Frame-rate phase lock</span>
                 </div>
-                <span class="subtle-note">Nudges the sensor's frame timing to follow the Pi's clock. Costs about 1 fps at the limit of 4K Clear HDR and Log; no cost at 2K or in lossless modes. Use it only when you sync to something.</span>
+                <span class="subtle-note">Nudges the sensor's frame timing to follow the Pi's clock. Costs about 1 fps at the limit of 4K Clear HDR and Log; 0 fps at 2K and in lossless modes. Use it when you sync to something.</span>
                 <div class="pill-grid" id="settingsFpsPhaseLockOptions"></div>
               </section>
               <section class="select-block" data-search="frames per folder part split clip folder dng take long">
                 <div class="select-topline">
                   <span>Split long takes</span>
                 </div>
-                <span class="subtle-note">Needed for long cDNG takes: a folder with many files slows file creation. Automatic turns it on above 32 fps. No effect on MLV, ProRes and H.264.</span>
-                <span class="subtle-note">Off keeps every frame of a take in one folder. On starts a new part_NNN folder inside the clip every N frames (the part size below), so a long take never fills one folder. Applies to the next take. Resolve and Premiere import one folder as one clip: merge a split clip first (the camera does this when idle, or tools/flatten_clip.py).</span>
+                <span class="subtle-note">Needed for long cDNG takes: a folder with many files slows file creation. Automatic turns it on above 32 fps. Works in cDNG; MLV, ProRes and H.264 are unchanged.</span>
+                <span class="subtle-note">Off keeps every frame of a take in one folder. On starts a new part_NNN folder inside the clip every N frames (the part size below), so a long take spreads over several folders. Applies to the next take. Resolve and Premiere import one folder as one clip: merge a split clip first (the camera does this when idle, or tools/flatten_clip.py).</span>
                 <div class="pill-grid three-col" id="settingsSplitModeOptions"></div>
                 <span class="subtle-note" id="settingsSplitModeNote"></span>
                 <span class="input-label">Part size (frames per folder, 0 = off)</span>
@@ -6868,7 +6868,7 @@ std::string_view webControlPageHtml()
                 <div class="field-stack">
                   <span class="input-label">Onboard audio</span>
                   <div class="pill-grid two-col" id="bootConfigAudioOptions"></div>
-                  <span class="subtle-note">The Pi's own audio output. Off is fine with a USB microphone only.</span>
+                  <span class="subtle-note">The Pi's own audio output. Off suits a USB microphone as the sole input.</span>
                 </div>
               </div>
 
@@ -6954,7 +6954,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Power Actions</h3>
-                  <p class="settings-card-copy">Safe device control actions from the web control page.</p>
+                  <p class="settings-card-copy">Device control actions from the web control page.</p>
                 </div>
               </div>
               <div class="action-grid two-col power-actions-grid">
@@ -7068,7 +7068,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Camera Standby</h3>
-                  <p class="settings-card-copy">Wake with a hardware button or one power-button press, not the touchscreen. Networking stays available.</p>
+                  <p class="settings-card-copy">Wake with a hardware button or one power-button press. Networking stays available.</p>
                 </div>
               </div>
               <div class="field-stack">
@@ -7130,7 +7130,7 @@ std::string_view webControlPageHtml()
               </div>
               <input id="presetImportInput" type="file" accept=".apertar-preset.json,application/json" multiple style="display:none;" />
               <div class="preset-list" id="settingsPresetList">
-                <div class="preset-empty">No presets saved on the camera yet.</div>
+                <div class="preset-empty">Presets saved on the camera appear here.</div>
               </div>
             </div>
           </section>
@@ -7181,7 +7181,7 @@ std::string_view webControlPageHtml()
                 <div class="speed-ramp-option">
                   <span class="input-label">Audio (experimental)</span>
                   <div class="pill-grid" id="settingsSpeedRampAudioOptions"></div>
-                  <span class="subtle-note">The WAV always runs in real time. Stretched also writes a _stretched.wav that follows the clip's slow motion, pitch kept.</span>
+                  <span class="subtle-note">The WAV runs in real time. Stretched also writes a _stretched.wav that follows the clip's slow motion, pitch kept.</span>
                 </div>
                 <div class="speed-ramp-option">
                   <span class="input-label">After the take</span>
@@ -7197,7 +7197,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Lens adapter</h3>
-                  <p class="settings-card-copy">The Pinefeat CEF168 Canon EF adapter: iris, focus and calibration of the mounted lens. Each action takes effect at once; the lens list is saved only by Save as new and Save over.</p>
+                  <p class="settings-card-copy">The Pinefeat CEF168 Canon EF adapter: iris, focus and calibration of the mounted lens. Each action takes effect at once; the lens list is saved by Save as new and Save over.</p>
                 </div>
                 <div class="online-pill off" id="lensStatePill">Not Loaded</div>
               </div>
@@ -7261,7 +7261,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Iris</h3>
-                  <p class="settings-card-copy">The lens cannot report its iris, so the value is the f-number last sent from the camera.</p>
+                  <p class="settings-card-copy">The value is the f-number last sent from the camera.</p>
                 </div>
                 <div class="online-pill off" id="lensIrisValue">-</div>
               </div>
@@ -7287,7 +7287,7 @@ std::string_view webControlPageHtml()
               <div class="settings-action-row">
                 <button class="secondary-button" id="lensApertureApplyButton" type="button">Apply</button>
                 <button class="secondary-button" id="lensApertureClearButton" type="button">Clear</button>
-                <span class="subtle-note">The lens cannot report its aperture range, so enter it here. The lens ignores an f-number outside its range.</span>
+                <span class="subtle-note">Enter the aperture range here. The lens follows f-numbers inside its range.</span>
               </div>
             </div>
 
@@ -7378,7 +7378,7 @@ std::string_view webControlPageHtml()
                 </div>
               </div>
               <div class="preset-list" id="lensSavedList">
-                <div class="preset-empty">No lenses saved yet.</div>
+                <div class="preset-empty">Saved lenses appear here.</div>
               </div>
             </div>
 
@@ -7397,7 +7397,7 @@ std::string_view webControlPageHtml()
                     <tbody id="lensControlsRows"></tbody>
                   </table>
                 </div>
-                <p class="subtle-note">Read-only and array controls cannot be set here; a write-only integer control shows no value. The Calibrate button control is on the Calibration card.</p>
+                <p class="subtle-note">Writable single-value controls are set here; read-only and array controls are listed for reference; a write-only integer control shows a dash. The Calibrate button control is on the Calibration card.</p>
               </div>
             </div>
           </section>
@@ -7710,7 +7710,7 @@ std::string_view webControlPageHtml()
           <h2 id="pbRemoveTitle">Remove Selected Clips?</h2>
           <p id="pbRemoveCount">1 clip(s) selected</p>
           <p class="pb-dialog-name" id="pbRemoveName"></p>
-          <p id="pbRemoveMore">This action cannot be undone.</p>
+          <p id="pbRemoveMore">This action is permanent.</p>
           <div class="pb-dialog-buttons">
             <button class="secondary-button" id="pbRemoveCancel" type="button">Cancel</button>
             <button class="danger-button" id="pbRemoveConfirm" type="button">Remove Clips</button>
@@ -8774,7 +8774,7 @@ std::string_view webControlPageHtml()
       const recording = !!snapshot.recording;
       const formatSupported = speedRampFormatSupported(snapshot);
       const note = !formatSupported
-        ? (stillCaptureForSnapshot(snapshot) ? "Not in photo mode." : "Not in H.264 or ProRes: they keep one rate per clip.")
+        ? (stillCaptureForSnapshot(snapshot) ? "Applies to video recording." : "Works in cDNG and MLV; H.264 and ProRes keep one rate per clip.")
         : (recording ? "Stop recording to turn it on or off." : "");
       setText("settingsSpeedRampNote", note);
       document.getElementById("settingsSpeedRampNote").classList.toggle("hidden", note === "");
@@ -9024,7 +9024,7 @@ std::string_view webControlPageHtml()
         card.insertBefore(note, card.firstChild);
       }
       if (note)
-        note.textContent = "CAM1 has no Dynamic resolution of its own: it runs on CAM0 only. CAM1 takes the activated mode closest to CAM0's.";
+        note.textContent = "Dynamic resolution runs on CAM0. CAM1 takes the activated mode closest to CAM0's.";
     }
     const ladderIcons = {
       chevron: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>',
@@ -9150,8 +9150,8 @@ std::string_view webControlPageHtml()
       const desc = cropIn
         ? "Crop in: reads " + read + ", " + Math.round((1 - width / area.width) * 100) + "% of the width cut off" + (binned ? ", then binned 2×2" : "") + "."
         : (whole
-          ? (binned ? "Whole sensor area, binned 2×2 to " + ladderSizeText(mode) + "." : "Whole sensor area, no crop.")
-          : "Full sensor width, " + ladderAspectText(mode) + " (top and bottom not read)" + binnedTo + ". No crop-in.");
+          ? (binned ? "Whole sensor area, binned 2×2 to " + ladderSizeText(mode) + "." : "Whole sensor area.")
+          : "Full sensor width, " + ladderAspectText(mode) + " (top and bottom rows skipped)" + binnedTo + ".");
       const title = (cropIn ? "Crop in " : (whole ? "Full sensor area " : "Full width ")) + read
         + (binned ? " (2×2 readout, output " + ladderSizeText(mode) + ")" : "");
       return { area, rect, cropIn, whole, desc, title };
@@ -9723,17 +9723,17 @@ std::string_view webControlPageHtml()
         text.appendChild(createDomElement("div", "ladder-row-meta", step.format_label + (ladderStepFormatSet(step) === "" ? " (Auto)" : "")));
       const cap = Number(step.cap) || 0;
       const from = Number(step.from) || 0;
-      text.appendChild(createDomElement("div", "ladder-row-range", step.never_used === true ? "Not reached: earlier steps cover its fps"
+      text.appendChild(createDomElement("div", "ladder-row-range", step.never_used === true ? "Earlier steps cover its fps"
         : (from > 0 ? "Above " + from + " fps, up to " + cap + " fps" : "Up to " + cap + " fps")));
       text.appendChild(createDomElement("div", "ladder-row-meta", Number(step.fps30) > 0
         ? (Number(step.minutes) || 30) + "-minute limit " + Number(step.fps30) + " fps (" + step.basis + "), limited by " + step.wall + "."
         : step.basis && step.basis !== "" ? "Drops frames at every fps tried (" + step.basis + ")."
-        : "Not measured: the sensor's limit."));
+        : "The sensor's limit."));
       // Measured for shorter takes than the target: say so (Core's minutes and target_minutes).
       const shortTake = ladderShortTake(step, state.ladderServer);
       if (shortTake) {
         const chip = createDomElement("span", "ladder-chip", "Measured " + shortTake.minutes + " min");
-        chip.title = "Measured for " + shortTake.minutes + "-minute takes; " + shortTake.target + " minutes not run";
+        chip.title = "Measured for " + shortTake.minutes + "-minute takes; the target is " + shortTake.target + " minutes";
         text.appendChild(chip);
       }
       if (step.why)
@@ -9892,7 +9892,7 @@ std::string_view webControlPageHtml()
       const steps = Array.isArray(server.steps) ? server.steps : [];
       const modes = Array.isArray(server.resolutions) ? server.resolutions : [];
       if (steps.length === 0 || modes.length === 0) {
-        list.appendChild(createDomElement("div", "preset-empty", "No resolutions yet. Activate a mode in Activated sensor modes below."));
+        list.appendChild(createDomElement("div", "preset-empty", "Activate a mode in Activated sensor modes below."));
         return;
       }
       steps.forEach((step, index) => {
@@ -9914,7 +9914,7 @@ std::string_view webControlPageHtml()
       const shown = modesSnapshot();
       const sensor = (sensorNameLower(shown) || "sensor").toUpperCase();
       setText("settingsSensorModesCopy", !server ? (state.ladderError || "Waiting for Core.")
-        : (pool.length === 0 ? (modesIsCam1() ? "CAM1's sensor probe is off: no modes to list." : "Sensor probe off: add modes with core.py (set_mode_ladder modes=…).")
+        : (pool.length === 0 ? (modesIsCam1() ? "CAM1's sensor probe is off." : "Sensor probe off: add modes with core.py (set_mode_ladder modes=…).")
           : (modesIsCam1()
             ? "From CAM1's sensor probe at start: " + pool.length + " modes on CAM1's " + sensor
               + ". CAM1 takes the activated mode closest to CAM0's. Ceilings are Core's."
@@ -9994,7 +9994,7 @@ std::string_view webControlPageHtml()
       const locked = !!(state.snapshot && state.snapshot.recording) || state.ladderSaving;
       const why = index >= 0 ? ""
         : (state.snapshot && state.snapshot.recording ? "Stop recording to change the enabled resolutions."
-          : ceiling <= 0 ? (entry.usable === false ? "Not available in this recording format." : "Not a mode Core can record.") : "");
+          : ceiling <= 0 ? (entry.usable === false ? "Needs another recording format." : "Not a mode Core can record.") : "");
       const item = createDomElement("div", "ladder-pool-item" + (index >= 0 ? "" : " inactive"));
       const frame = fillCropFrame(createDomElement("div", "crop-frame small"), crop);
       frame.setAttribute("aria-hidden", "true");
@@ -10089,14 +10089,14 @@ std::string_view webControlPageHtml()
         { label: "On", value: "On", enabled: !busy },
       ], enabled ? "On" : "Off", (value) => setModeLadderEnabled(value === "On"), 2);
       setText("settingsModeLadderSwitchNote", recording ? "Stop recording to turn Dynamic resolution on or off."
-        : (!enabled ? "Off: changing FPS never switches resolution."
+        : (!enabled ? "Off: the resolution stays as set when the FPS changes."
           : (active ? "On: changing FPS switches resolution."
-            : "On, but not in use now: it works in CinemaDNG and MLV video, and waits for the next FPS change after you pick a mode by hand.")));
+            : "On and idle: it works in CinemaDNG and MLV video, and acts on the next FPS change after you pick a mode by hand.")));
 
       const runningStep = active && server && Array.isArray(server.steps)
         ? server.steps[(Number(server.running_resolution) || Number(snapshot.ladder_resolution) || 0) - 1] : null;
       const ladderLine = active ? ladderRunningLine(String(snapshot.ladder_text || ""), ladderLogOn(runningStep, snapshot)) : "";
-      setText("settingsModeLadderNow", ladderLine || ladderSnapshotLine(snapshot) + (enabled ? " (Dynamic resolution not in use)" : " (Dynamic resolution off)"));
+      setText("settingsModeLadderNow", ladderLine || ladderSnapshotLine(snapshot) + (enabled ? " (Dynamic resolution idle)" : " (Dynamic resolution off)"));
       const limitWhy = String(snapshot.limit_why || "");
       setText("settingsModeLadderNowNote", (enabled ? limitWhy : ("Off: the camera keeps your mode. " + limitWhy).trim())
         || "FPS stays inside the current mode.");
@@ -12660,7 +12660,7 @@ std::string_view webControlPageHtml()
 
       if (favorites.length === 0) {
         const card = createDomElement("div", "settings-card");
-        card.appendChild(createDomElement("div", "preset-empty", "No favorites selected yet. Add some below to build your quick access tab."));
+        card.appendChild(createDomElement("div", "preset-empty", "Add favorites below to build your quick access tab."));
         container.appendChild(card);
         return;
       }
@@ -13175,7 +13175,7 @@ std::string_view webControlPageHtml()
           case "wifiToggle":
           case "currentNetwork":
           case "availableNetworks": {
-            container.appendChild(createFavoritePlaceholderCard(itemId, snapshot, "Wi-Fi control is still handled in the native UI. This web app currently mirrors the network readout only."));
+            container.appendChild(createFavoritePlaceholderCard(itemId, snapshot, "Wi-Fi control is in the native UI. This web app mirrors the network readout."));
             return;
           }
           case "camera": {
@@ -13209,7 +13209,7 @@ std::string_view webControlPageHtml()
             break;
           }
           default:
-            card.appendChild(createDomElement("div", "preset-empty", "This favorite does not have a dedicated web control yet."));
+            card.appendChild(createDomElement("div", "preset-empty", "A dedicated web control for this favorite comes later."));
             break;
         }
 
@@ -13237,7 +13237,7 @@ std::string_view webControlPageHtml()
       if (favorites.length === 0) {
         const empty = document.createElement("div");
         empty.className = "preset-empty";
-        empty.textContent = "No favorites selected yet. Add some below to build your quick access tab.";
+        empty.textContent = "Add favorites below to build your quick access tab.";
         currentList.appendChild(empty);
       } else {
         favorites.forEach((itemId, index) => {
@@ -13356,7 +13356,7 @@ std::string_view webControlPageHtml()
       if (items.length === 0) {
         const empty = document.createElement("div");
         empty.className = "preset-empty";
-        empty.textContent = "No presets saved on the camera yet.";
+        empty.textContent = "Presets saved on the camera appear here.";
         list.appendChild(empty);
         return;
       }
@@ -13617,7 +13617,7 @@ std::string_view webControlPageHtml()
         const drop = document.createElement("span");
         drop.className = "pb-pill drop";
         drop.textContent = "DROP " + missing;
-        drop.title = missing + " frame(s) were not written";
+        drop.title = missing + " frame(s) missing from the take";
         thumb.appendChild(drop);
       }
       card.appendChild(thumb);
@@ -13816,7 +13816,7 @@ std::string_view webControlPageHtml()
       setText("pbRemoveTitle", single ? "Remove Clip?" : "Remove Selected Clips?");
       setText("pbRemoveCount", single ? "1 clip selected" : items.length + " clip(s) selected");
       setText("pbRemoveName", items[0].name || items[0].id);
-      setText("pbRemoveMore", (items.length > 1 ? "+" + (items.length - 1) + " more. " : "") + "This action cannot be undone.");
+      setText("pbRemoveMore", (items.length > 1 ? "+" + (items.length - 1) + " more. " : "") + "This action is permanent.");
       setText("pbRemoveConfirm", single ? "Remove Clip" : "Remove Clips");
       document.getElementById("pbRemoveScrim").classList.remove("hidden");
       document.getElementById("pbRemoveCancel").focus();
@@ -14244,11 +14244,11 @@ std::string_view webControlPageHtml()
       pbvAudioStop(true);
       v.clockBase = v.t;                            // the wall clock goes on from here
       v.clockStart = performance.now();
-      showToast(why || "This browser cannot play the take's WAV. Playing without sound.", true);
+      showToast(why || "This browser lacks WAV support. The take plays silent.", true);
       const rows = document.querySelectorAll(".pbv-meta-row");
       rows.forEach((row) => {
         if (row.querySelector(".pbv-meta-label").textContent === "SOUND")
-          row.querySelector(".pbv-meta-value").textContent = "This browser cannot play it";
+          row.querySelector(".pbv-meta-value").textContent = "Unsupported by this browser";
       });
     }
 
@@ -14332,7 +14332,7 @@ std::string_view webControlPageHtml()
         } else {
           t = v.t;                                     // waiting for the sound to start or to catch up
           if (!v.audioLive && now - v.audioWaitSince > 5000)
-            pbvAudioFailed("The sound did not start. Playing without sound.");
+            pbvAudioFailed("The sound failed to start. The take plays silent.");
         }
       } else {
         t = v.clockBase + (now - v.clockStart) / 1000;
@@ -16820,7 +16820,7 @@ std::string_view webControlPageHtml()
         text = clipUi.error;
         kind = "error";
       } else if (clipUi.recording) {
-        text = "Clip names cannot be changed while recording.";
+        text = "Stop recording to change clip names.";
         kind = "";
       }
       status.textContent = text;
@@ -17576,7 +17576,7 @@ std::string_view webControlPageHtml()
       }
       const previousPhotoError = state.snapshot && state.snapshot.photo_write_error;
       if (snapshot.photo_write_error && snapshot.photo_write_error !== previousPhotoError)
-        showToast("Still not saved: " + snapshot.photo_write_error, true);
+        showToast("Still unsaved: " + snapshot.photo_write_error, true);
       const previousError = state.snapshot && state.snapshot.recording_error;
       if (snapshot.recording_error && snapshot.recording_error !== previousError)
         showToast("Recording stopped: " + snapshot.recording_error, true);
@@ -17800,8 +17800,8 @@ std::string_view webControlPageHtml()
       setFormValue("settingsCdngPreviewColorSelect", snapshot.cdng_preview_color_profile || "standard");
       setElementDisabled("settingsCdngPreviewColorSelect", isRecording || !!snapshot.timelapse_active);
       setText("settingsCdngPreviewColorNote", snapshot.cdng_preview_color_profile === "p3_d60_linear"
-        ? "Preview only. Linear has no display gamma and looks darker; 8-bit preview precision is limited. DNG RAW is unchanged."
-        : "Preview only, including HDMI and WebUI. DNG stays sensor RAW; Resolve decoding is unchanged.");
+        ? "Applies to the preview. Linear carries no display gamma and looks darker; 8-bit preview precision is limited. DNG RAW stays as is."
+        : "Applies to the preview, including HDMI and WebUI. DNG stays sensor RAW; Resolve decoding stays as is.");
       setText("settingsProresColorNote", snapshot.prores_color_profile === "arri_logc4"
         ? "LogC4 is designed for at least 12-bit. This ProRes is 10-bit. Use matching Resolve input color space/gamma and Video data levels."
         : snapshot.prores_color_profile === "p3_d60_linear"
@@ -17833,11 +17833,11 @@ std::string_view webControlPageHtml()
         }
       }, 2);
       setText("settingsCdngLogNote", cdngLogBits > 0 && snapshot.cdng_log_applied === false
-        ? "Not applied: outside Clear HDR the sensor chip already compresses the raw stream, so Log works in Clear HDR (16-bit). The files stay linear."
+        ? "Log applies in Clear HDR (16-bit): outside it the sensor chip already compresses the raw stream. The files stay linear."
         : cdngLogBits > 0
         ? "Stores " + cdngLogBits + "-bit (from " + snapshot.raw_bit_depth + "-bit sensor data)."
         : (cdngLogSetting !== "off"
-          ? "Records linear: the chosen depth is not below the sensor depth."
+          ? "Records linear: the chosen depth is at or above the sensor depth."
           : "Linear storage."));
       const bufferSetting = snapshot.buffer_setting === "ram" ? "ram" : (snapshot.buffer_setting === "frames" ? "frames" : "");
       document.getElementById("settingsBufferModeField").classList.toggle("hidden",
@@ -17869,7 +17869,7 @@ std::string_view webControlPageHtml()
         ? recordFormatText + (recordingFeatureSupported(snapshot, "h264_hardware") ? " uses 8-bit YUV420 hardware encoding." : " uses processed video output, so capture is fixed to 10-bit here.")
         : (rawBitDepthAvailable
           ? "Raw sensor bit depth for the active capture mode."
-          : "Bit-depth selection is only available on supported RAW sensors."));
+          : "Bit-depth selection is available on supported RAW sensors."));
       setText("settingsGyroDataValue", formatToggleLabel(recordGyroEnabled));
       setText("settingsAutofocusValue", autofocusSummaryText);
       setText("settingsSensorValue", snapshot.capture.sensor);
@@ -18114,7 +18114,7 @@ std::string_view webControlPageHtml()
       setText(
         "settingsBatteryCapacityNote",
         batteryType === "USB-C / DC"
-          ? "DC input is shown without battery percentage."
+          ? "DC input shows the supply; the battery percentage is hidden."
           : (powerSensorAvailable
              ? "Used for remaining runtime estimates."
              : "Used once battery telemetry becomes available.")
@@ -18126,7 +18126,7 @@ std::string_view webControlPageHtml()
         wbRange.value = String(whiteBalanceIndexFromKelvin(displayWhiteBalance));
       setElementDisabled("whiteBalanceRange", whiteBalanceAuto || !whiteBalanceAvailable);
       document.getElementById("whiteBalanceValue").title = whiteBalanceAvailable
-        ? "" : "White balance unavailable: this tuning has no calibrated AWB/CT curve.";
+        ? "" : "White balance needs a tuning with a calibrated AWB/CT curve.";
       if (!whiteBalanceAvailable) clearTimeout(state.wbCommitTimer);
 
       const statusPill = document.querySelector(".status-pill");
@@ -18230,7 +18230,7 @@ std::string_view webControlPageHtml()
               button.disabled = true;
           setText("storagePrerollAutoNote", fromEnv
             ? "Set by APERTAR_STORAGE_PREROLL"
-            : "On: runs when Core starts and when a card is inserted or formatted. Off: only the button runs it.");
+            : "On: runs when Core starts and when a card is inserted or formatted. Off: the button runs it.");
         }
       }
       // Split long takes: [storage] frames_per_folder (0 = one folder, else frames per part folder). Merge: [storage]
@@ -18518,7 +18518,7 @@ std::string_view webControlPageHtml()
       setText("settingsSoundRecorderValue", formatToggleLabel(soundRecorderEnabled));
       setText("settingsSoundRecorderNote",
               audioOptions.hasInputDevices
-                ? "Record WAV only audio"
+                ? "Record WAV audio"
                 : "No audio input device detected.");
       buildOptionButtons("settingsSoundRecorderOptions", [
         { label: "Off", value: "Off", enabled: true },
@@ -18644,7 +18644,7 @@ std::string_view webControlPageHtml()
       const mediaTrimEnvOff = !!systemState.media_trim_env_off;
       const mediaTrimNote = document.getElementById("settingsMediaTrimNote");
       if (mediaTrimNote)
-        mediaTrimNote.textContent = "Tells the drive which space is free after deletes and when it is mounted, so it never has to erase while you record. Deleted takes cannot be recovered afterwards."
+        mediaTrimNote.textContent = "Tells the drive which space is free after deletes and when it is mounted, so recording writes into space that is already cleared. Deleted takes are gone for good."
           + (mediaTrimEnvOff ? " Forced off by APERTAR_MEDIA_TRIM=0." : "");
       buildOptionButtons("settingsMediaTrimOptions", toggleOptions, formatToggleLabel(systemState.media_trim_enabled !== false && !mediaTrimEnvOff), async (value) => {
         try {
@@ -18684,8 +18684,8 @@ std::string_view webControlPageHtml()
           button.disabled = true;
       const splitEffective = snapshot.split_effective === true;
       setText("settingsSplitModeNote", splitMode === "off" ? "Off: every frame of a take goes into one folder."
-        : (splitMode === "on" ? (splitEffective ? "On: parts of " + framesPerFolder + " frames." : "On, but this recording format writes one file per take: no parts.")
-          : (splitEffective ? "Automatic: this take splits, above 32 fps on exFAT or FAT." : "Automatic: this take does not split.")));
+        : (splitMode === "on" ? (splitEffective ? "On: parts of " + framesPerFolder + " frames." : "On, but this recording format writes one file per take.")
+          : (splitEffective ? "Automatic: this take splits, above 32 fps on exFAT or FAT." : "Automatic: this take stays in one folder.")));
       const clipMergeEnvOff = !!systemState.clip_merge_env_off;
       const clipMergeNote = document.getElementById("settingsClipMergeNote");
       if (clipMergeNote)
@@ -20153,7 +20153,7 @@ std::string_view webControlPageHtml()
       const free = controlsFreePins(entry);
       const count = kind === "switch3" ? 2 : kind === "encoder" ? 3 : 1;
       if (free.length < count && kind !== "button") {
-        showToast("No free GPIO pin left.", true);
+        showToast("All GPIO pins are in use.", true);
         return;
       }
       entry.pins = free.length < count ? [null] : free.slice(0, count);   // a button with no pin left: remote only
@@ -20744,7 +20744,7 @@ std::string_view webControlPageHtml()
       if (!host.firstChild) {
         const empty = document.createElement("div");
         empty.className = "controls-row-detail";
-        empty.textContent = controlsState.model ? "No control does anything yet: give one an action in Settings, Controls, and save."
+        empty.textContent = controlsState.model ? "Give a control an action in Settings, Controls, and save."
           : "Loading the controls\u2026";
         host.appendChild(empty);
       }
@@ -20845,7 +20845,7 @@ std::string_view webControlPageHtml()
         if (controlsState.dpiLines.length > 0) {
           const dpi = document.createElement("div");
           dpi.className = "controls-scan";
-          dpi.textContent = "config.txt line " + controlsState.dpiLines.join(", ") + " loads a DPI display: it holds the Pi's GPIO 0 to 27, so buttons on those pins and I2C bus 1 cannot use them. Change it in System, Boot Config (Display), then reboot, or put the buttons on another GPIO chip.";
+          dpi.textContent = "config.txt line " + controlsState.dpiLines.join(", ") + " loads a DPI display: it holds the Pi's GPIO 0 to 27, so those pins and I2C bus 1 belong to the display. Change it in System, Boot Config (Display), then reboot, or put the buttons on another GPIO chip.";
           buses.appendChild(dpi);
         }
         host.appendChild(buses);
@@ -20891,7 +20891,7 @@ std::string_view webControlPageHtml()
     async function loadControls(silent, discard) {
       if (controlsState.loading)
         return;
-      if ((controlsDirty() || hardwareDirty()) && discard && !window.confirm("Reload and discard the changes you have not saved?"))
+      if ((controlsDirty() || hardwareDirty()) && discard && !window.confirm("Reload and discard unsaved changes?"))
         return;
       controlsState.loading = true;
       updateControlsButtons();
@@ -21455,12 +21455,12 @@ std::string_view webControlPageHtml()
       }
       if (found.length === 0) {
         showConfigIssues("", []);
-        showToast("Checked: Core finds nothing to fix.", false);
+        showToast("Checked: Core reports 0 issues.", false);
         return;
       }
       const errors = found.filter((issue) => issue.error).length;
       showConfigIssues("Checked: " + errors + (errors === 1 ? " error" : " errors") + ", " + (found.length - errors) +
-        (found.length - errors === 1 ? " warning" : " warnings") + (errors ? ". Save writes the file anyway; the readers skip what they cannot use." : "."), found);
+        (found.length - errors === 1 ? " warning" : " warnings") + (errors ? ". Save writes the file; the readers use what they can and skip the rest." : "."), found);
     }
 
     // T43: the lines that differ between the loaded file and the editor (a longest-common-subsequence line diff),
@@ -21559,14 +21559,14 @@ std::string_view webControlPageHtml()
       state.configDirty = editor.value !== state.configLoadedText;
       updateConfigGutter();
       updateConfigEditorControls();
-      showToast("That version is in the editor, not saved. Save puts it back.", false);
+      showToast("That version is in the editor. Save puts it back.", false);
     }
 
     async function saveConfigFile() {
       const editor = document.getElementById("settingsConfigEditor");
       const text = editor ? editor.value : "";
       if (!text.trim()) {
-        showToast("Config file cannot be empty.", true);
+        showToast("Enter config text to save.", true);
         return;
       }
 
@@ -22302,7 +22302,7 @@ std::string_view webControlPageHtml()
       setElementDisabled("refreshAudioCapabilitiesButton", state.audioCapabilitiesBusy || !!(state.snapshot || {}).recording);
       let note = "Auto prefers native 48 kHz / 16-bit, up to two channels. Float requires device support.";
       const inputCount = channels === "all" ? maxChannels : channels === "auto" ? Math.min(2, maxChannels) : channels.includes("-") ? Number(channels.split("-")[1]) - Number(channels.split("-")[0]) + 1 : 1;
-      if (rate && format !== "auto") note = "PCM bitrate: " + (rate * inputCount * (format === "s16" ? 16 : format === "s24" ? 24 : 32) / 1000) + " kbit/s. Native device support only.";
+      if (rate && format !== "auto") note = "PCM bitrate: " + (rate * inputCount * (format === "s16" ? 16 : format === "s24" ? 24 : 32) / 1000) + " kbit/s. Native device formats.";
       setText("settingsAudioCaptureNote", state.audioCapabilitiesBusy ? "Checking native input capabilities..." : state.audioCapabilityError || note);
     }
 
@@ -22455,7 +22455,7 @@ std::string_view webControlPageHtml()
       const select = document.getElementById("settingsMediaDriveSelect");
       const devicePath = select ? select.value : "";
       if (!devicePath) {
-        showToast("No available non-system drive selected.", true);
+        showToast("Select an available non-system drive.", true);
         return;
       }
 
@@ -22575,7 +22575,7 @@ std::string_view webControlPageHtml()
       const end = last === "all" ? "at the end of the file (it is in [all], so every Pi reads it)"
         : "at the end of the file under an [all] line (the end is in [" + last + "] now)";
       return "Your own lines: any line not in italics is yours and Save keeps it as typed. Add new ones " + end
-        + ", or in the [" + board + "] section for this kind of Pi only.";
+        + ", or in the [" + board + "] section to target this kind of Pi.";
     }
 
     function bootConfigFormFrom(bootState) {
@@ -22658,7 +22658,7 @@ std::string_view webControlPageHtml()
       if (!cam1 || cam1 === "none")
         return "";
       if (!cam0 || cam0 === "none")
-        return "With no Camera 0, the main Core takes Camera 1's sensor; dual sensor does not run.";
+        return "Dual sensor needs Camera 0; the main Core takes Camera 1's sensor.";
       const ok = bootConfigIsImx585(cam0) && (bootConfigIsImx585(cam1) || cam1 === "imx283");
       return ok ? "" : "Dual sensor needs an IMX585 on Camera 0 and an IMX585 or an IMX283 on Camera 1.";
     }
@@ -23173,7 +23173,7 @@ std::string_view webControlPageHtml()
         buildOptionButtonsInto(grid, [{ value: "cam0", label: "CAM0", enabled: true }, { value: "cam1", label: "CAM1", enabled: true }],
           dualSettings.target, setDualSettingsTarget, 2);
         if (dualSettings.target === "cam1" && !linked)
-          host.appendChild(createDomElement("span", "subtle-note", "CAM1 has no link: its last settings are shown greyed."));
+          host.appendChild(createDomElement("span", "subtle-note", "CAM1 link is down: its last settings are shown greyed."));
       });
     }
 
@@ -23190,7 +23190,7 @@ std::string_view webControlPageHtml()
         let note = "";
         if (cam1View) {
           if (!linked)
-            note = "CAM1 has no link";
+            note = "CAM1 link down";
           else if (kind === "cam0only")
             note = "CAM0 only";
           else if (kind === "shared" || tied.includes(kind))
@@ -23245,13 +23245,13 @@ std::string_view webControlPageHtml()
       // Switch on, config.txt naming both and still no cam1 from Core: one of the two sensors did not answer.
       const oneAnswered = !cam1 && switchedOn && configured;
       setText("dualSensorNote", cam1 && cam1.state === "not_found" ? "Camera 1 is set in Boot Config, but no sensor answered."
-        : oneAnswered ? "Boot Config names two sensors, but only one answered: one camera."
+        : oneAnswered ? "Boot Config names two sensors, but one answered: one camera."
         : !ports && !cam1 ? "Reading config.txt..."
         : !configured ? (ports.cam1 === "none" ? "One sensor found. Set Camera 1 in Boot Config, then reboot."
-          : "With no Camera 0, the main Core takes Camera 1's sensor; dual sensor does not run.")
+          : "Dual sensor needs Camera 0; the main Core takes Camera 1's sensor.")
         : "CAM0 (main): " + (ports ? ports.cam0 : String(snapshot.capture && snapshot.capture.sensor || "").toLowerCase()).toUpperCase()
           + " · CAM1: " + sensor1.toUpperCase()
-          + (switchedOn ? "" : ". Dual sensor is off: CAM0 only."));
+          + (switchedOn ? "" : ". Dual sensor is off: CAM0 runs."));
       // The found note: cam1's sensor and mode, in italics (the system reports it), not a status copy.
       const found = document.getElementById("dualSensorFoundNote");
       if (found) {
@@ -23505,7 +23505,7 @@ std::string_view webControlPageHtml()
         return;
       const review = bootConfig.review;
       const displayChanged = !!(review && review.display_changed);
-      if (displayChanged && !window.confirm("Change the display overlays and save? A DPI panel that is the camera's only screen stays dark without them."))
+      if (displayChanged && !window.confirm("Change the display overlays and save? A DPI panel that is the camera's sole screen stays dark without them."))
         return;
       bootConfig.saving = true;
       renderBootConfig();
@@ -23580,10 +23580,10 @@ std::string_view webControlPageHtml()
         showBootConfigMessage("The camera is back with the new config.txt.", true);
         showToast("The camera is back.", false);
       } else if (outcome === "never-down") {
-        showBootConfigMessage("The camera kept answering, so it did not reboot. Restart it to apply config.txt.");
+        showBootConfigMessage("The camera kept answering, so it is still on the old boot. Restart it to apply config.txt.");
       } else {
-        showBootConfigMessage("No answer from the camera after 4 minutes. It may still be starting: reload this page. "
-          + "If the screen stays dark, the display or sensor line may be wrong: config.txt.apertar.bak on the boot partition is the previous file.");
+        showBootConfigMessage("Waited 4 minutes for the camera. It may still be starting: reload this page. "
+          + "If the screen stays dark, check the display or sensor line: config.txt.apertar.bak on the boot partition is the previous file.");
       }
       renderBootConfig();
     }
@@ -23650,7 +23650,7 @@ std::string_view webControlPageHtml()
         bootConfigLoadPairNote(uploaded);
         bootConfig.form = uploaded;
         bootConfigChanged();
-        showToast("Loaded " + file.name + " into the card: not saved yet.", false);
+        showToast("Loaded " + file.name + " into the card. Save writes it.", false);
       } catch (error) {
         showToast((error && error.message) || "Could not read that file.", true);
       }
@@ -23730,7 +23730,7 @@ std::string_view webControlPageHtml()
         bootConfig.text = text;
         closeBootConfigEditor(true);
         bootConfigChanged();
-        showBootConfigMessage(bootConfigDirty() ? "Your text is on the card, not saved yet: Save shows every line that changes."
+        showBootConfigMessage(bootConfigDirty() ? "Your text is on the card. Save shows every line that changes."
           : "The text says what config.txt already says.", true);
       } catch (error) {
         showToast((error && error.message) || "Could not read that text.", true);
@@ -24100,14 +24100,14 @@ std::string_view webControlPageHtml()
         if (!lensState.focusDragging && typeof lens.focus_position === "number")
           range.value = String(lens.focus_position);
       }
-      const focusReason = !usable ? absentReason : calibrating ? "Calibrating." : caps.focus === false ? "Iris only: this lens never reported a focus position." :
+      const focusReason = !usable ? absentReason : calibrating ? "Calibrating." : caps.focus === false ? "Iris control: the focus position comes from lenses that report it." :
         !calibrated ? "Calibrate the lens first (Calibration card)." : "";
       const focusOff = busy || !!focusReason;
       range.disabled = focusOff && !lensState.focusDragging;
       document.getElementById("lensFocusNearButton").disabled = focusOff;
       document.getElementById("lensFocusFarButton").disabled = focusOff;
       lensSetText("lensFocusNote", focusReason);
-      lensSetText("lensAfNote", "Autofocus mode: " + (lens.af_mode || "manual") + ". Read-only here; change it in Record, Autofocus. It only works once the tuning file has an rpi.af section.");
+      lensSetText("lensAfNote", "Autofocus mode: " + (lens.af_mode || "manual") + ". Read-only here; change it in Record, Autofocus. It works once the tuning file has an rpi.af section.");
 
       // Calibration card
       const cal = lens.calibration || {};
@@ -24131,7 +24131,7 @@ std::string_view webControlPageHtml()
           (lens.unsaved === true ? " Save the lens (Save as new or Save over) to keep the calibration." : "");
         lensSetPill("lensCalibrationPill", "Done", "ok");
       } else if (cal.state === "failed") {
-        calText = "Failed: " + (cal.message || "the calibration did not finish.");
+        calText = "Failed: " + (cal.message || "the calibration stopped early.");
         calBad = true;
         lensSetPill("lensCalibrationPill", "Failed", "bad");
       } else {
@@ -24177,7 +24177,7 @@ std::string_view webControlPageHtml()
       lensState.savedSignature = signature;
       list.textContent = "";
       if (saved.length === 0) {
-        list.appendChild(createDomElement("div", "preset-empty", "No lenses saved yet."));
+        list.appendChild(createDomElement("div", "preset-empty", "Saved lenses appear here."));
         return;
       }
       saved.forEach((entry) => {
@@ -24185,10 +24185,10 @@ std::string_view webControlPageHtml()
         const meta = createDomElement("div", "preset-meta", "");
         meta.appendChild(createDomElement("div", "preset-name", entry.name || entry.key));
         const aperture = entry.aperture_min > 0 && entry.aperture_max > 0 ?
-          lensFNumber(entry.aperture_min) + " to " + lensFNumber(entry.aperture_max) : "no aperture range";
-        const used = entry.last_used ? "last used " + String(entry.last_used).replace("T", " ") : "never used";
+          lensFNumber(entry.aperture_min) + " to " + lensFNumber(entry.aperture_max) : "aperture range unset";
+        const used = entry.last_used ? "last used " + String(entry.last_used).replace("T", " ") : "unused";
         meta.appendChild(createDomElement("div", "subtle-note",
-          "id " + entry.lens_id + ", " + aperture + ", " + (entry.calibrated ? "calibrated" : "not calibrated") + ", " + used));
+          "id " + entry.lens_id + ", " + aperture + ", " + (entry.calibrated ? "calibrated" : "uncalibrated") + ", " + used));
         row.appendChild(meta);
         const actions = createDomElement("div", "settings-action-row", "");
         if (entry.in_use || entry.key === lens.lens_key)
@@ -24197,7 +24197,7 @@ std::string_view webControlPageHtml()
         remove.type = "button";
         remove.disabled = busy;
         remove.addEventListener("click", async () => {
-          if (!window.confirm("Delete the saved lens “" + (entry.name || entry.key) + "”? This cannot be undone."))
+          if (!window.confirm("Delete the saved lens “" + (entry.name || entry.key) + "”? This is permanent."))
             return;
           await lensSet({ delete: entry.key }, "Deleted " + (entry.name || entry.key) + ".");
         });
@@ -24290,7 +24290,7 @@ std::string_view webControlPageHtml()
       const bind = (id, type, handler) => document.getElementById(id).addEventListener(type, handler);
 
       bind("lensSelect", "change", async (event) => {
-        const result = await lensSet({ select: event.target.value }, event.target.value ? "Lens selected." : "No saved lens selected.");
+        const result = await lensSet({ select: event.target.value }, event.target.value ? "Lens selected." : "Saved lens deselected.");
         if (result) {
           lensState.nameDirty = false;
           lensState.apertureDirty = false;
@@ -24345,7 +24345,7 @@ std::string_view webControlPageHtml()
           return;
         }
         if (low > 0 && high > 0 && low > high) {
-          showToast("The widest f-number cannot be above the narrowest.", true);
+          showToast("The widest f-number is at or below the narrowest.", true);
           return;
         }
         const result = await lensSet({ aperture_min: low, aperture_max: high }, "Aperture range set.");
