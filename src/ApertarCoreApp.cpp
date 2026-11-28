@@ -1906,8 +1906,8 @@ struct SharedUiSettingsSnapshot
     std::string cam1Mode = "Closest to Cam 0";
     std::string externalMonitorInfoOverlay = "On";
     std::string externalMonitorOrientation = "Landscape";
-    std::string timecodeMode = "Free Run";
-    bool fileTimecodeSeparate = false;   // true once the operator sets the file timecode apart from timecodeMode
+    std::string timecodeMode = "Rec Run";   // screens: Clip; the files keep Time of Day (CaptureSettings default)
+    bool fileTimecodeSeparate = true;    // the screens' and the files' timecode are set apart from the start
     bool photoModeEnabled = false;
     bool photoLongExposureEnabled = false;
     bool photoBracketingEnabled = false;
@@ -1925,7 +1925,7 @@ struct SharedUiSettingsSnapshot
     bool frameBufferBarEnabled = false;
     bool recordingRedTimecodeEnabled = true;
     bool audioRecordedOutlineEnabled = false;
-    bool recordAudioEnabled = false;
+    bool recordAudioEnabled = true;
     bool soundRecorderEnabled = false;
     bool recordGyroEnabled = false;
     bool liveAudioMonitoringEnabled = true;
@@ -8162,7 +8162,7 @@ std::string buildCurrentPresetPayload(const std::string &presetName, const Captu
                   ? normalizePhotoTimelapseValue(uiValues.at("photoTimelapse"))
                   : uiSnapshot.photoTimelapse);
     addBoolFromMap("soundRecorderEnabled", false);
-    addBoolFromMap("recordAudioEnabled", false);
+    addBoolFromMap("recordAudioEnabled", true);
     addBoolFromMap("recordGyroEnabled", false);
     addBoolFromMap("liveAudioMonitoringEnabled", false);
     addBoolFromMap("audioMeterEnabled", false);
@@ -15625,7 +15625,11 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         const std::string normalized = resolveAudioDeviceSelection(*value, audioDevices.inputOptions, false);
         if (!value->empty() && normalized.empty())
             return errorReply(command.id, "Selected audio input device is unavailable.");
-        if (!updateSharedUiGeneralSettings({ { "audioInputDevice", normalized } }))
+        // A switch to another microphone turns Record Audio on.
+        std::vector<std::pair<std::string, std::string>> audioUpdates = { { "audioInputDevice", normalized } };
+        if (!audioDevices.inputOptions.empty() && normalized != readSharedUiSettings().audioInputDevice)
+            audioUpdates.emplace_back("recordAudioEnabled", "true");
+        if (!updateSharedUiGeneralSettings(audioUpdates))
             return errorReply(command.id, "Could not update shared UI settings.");
         return okReply(command.id, "\"audio_input_device\":\"" + escapeJson(normalized) + "\"");
     }
