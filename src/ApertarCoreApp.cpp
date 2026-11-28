@@ -1926,7 +1926,7 @@ struct SharedUiSettingsSnapshot
     bool recordingRedTimecodeEnabled = true;
     bool audioRecordedOutlineEnabled = false;
     bool recordAudioEnabled = true;
-    bool soundRecorderEnabled = false;
+    bool soundRecorderEnabled = true;
     bool recordGyroEnabled = false;
     bool liveAudioMonitoringEnabled = true;
     bool audioMeterEnabled = false;
@@ -8161,7 +8161,7 @@ std::string buildCurrentPresetPayload(const std::string &presetName, const Captu
               uiValues.count("photoTimelapse")
                   ? normalizePhotoTimelapseValue(uiValues.at("photoTimelapse"))
                   : uiSnapshot.photoTimelapse);
-    addBoolFromMap("soundRecorderEnabled", false);
+    addBoolFromMap("soundRecorderEnabled", true);
     addBoolFromMap("recordAudioEnabled", true);
     addBoolFromMap("recordGyroEnabled", false);
     addBoolFromMap("liveAudioMonitoringEnabled", false);
@@ -15625,10 +15625,15 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         const std::string normalized = resolveAudioDeviceSelection(*value, audioDevices.inputOptions, false);
         if (!value->empty() && normalized.empty())
             return errorReply(command.id, "Selected audio input device is unavailable.");
-        // A switch to another microphone turns Record Audio on.
+        // A switch to another microphone turns Record Audio on, and Sound Recorder too while photo mode and
+        // timelapse are off.
         std::vector<std::pair<std::string, std::string>> audioUpdates = { { "audioInputDevice", normalized } };
-        if (!audioDevices.inputOptions.empty() && normalized != readSharedUiSettings().audioInputDevice)
+        const auto audioUi = readSharedUiSettings();
+        if (!audioDevices.inputOptions.empty() && normalized != audioUi.audioInputDevice) {
             audioUpdates.emplace_back("recordAudioEnabled", "true");
+            if (!audioUi.photoModeEnabled && audioUi.photoTimelapse == "Off")
+                audioUpdates.emplace_back("soundRecorderEnabled", "true");
+        }
         if (!updateSharedUiGeneralSettings(audioUpdates))
             return errorReply(command.id, "Could not update shared UI settings.");
         return okReply(command.id, "\"audio_input_device\":\"" + escapeJson(normalized) + "\"");
