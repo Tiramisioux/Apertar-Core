@@ -2531,6 +2531,20 @@ std::string_view webControlPageHtml()
       height: 8px;
     }
 
+    .sd-backup-progress {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sd-backup-line {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      min-height: 16px;
+    }
+
     .progress-fill.indeterminate {
       width: 30%;
       transition: none;
@@ -7036,25 +7050,6 @@ std::string_view webControlPageHtml()
                 <span class="subtle-note">Follow preview records the cameras the HDMI views show.</span>
               </section>
             </div>
-
-            <!-- SD Card Backup: dd of the system card, PiShrink and xz onto the recording drive, by the root helper
-                 apertar-sd-backup (README, Back up the SD card). State comes from get_state "sd_backup". -->
-            <div class="settings-card" id="settingsSdBackupCard" data-search="sd card backup image pishrink xz dd clone copy system card">
-              <div class="settings-card-head wrap-head">
-                <div>
-                  <h3 class="settings-card-title">SD Card Backup</h3>
-                  <p class="settings-card-copy">Saves a compressed image of the SD card (the system) on the recording drive, the way CineMate makes its card images: dd, PiShrink and xz.</p>
-                </div>
-              </div>
-              <div class="sd-backup-body">
-                <div class="sd-backup-actions">
-                  <button class="secondary-button" id="sdBackupStartButton" type="button">Back up SD card</button>
-                  <button class="secondary-button" id="sdBackupCancelButton" type="button" hidden>Cancel</button>
-                </div>
-                <div class="progress-track" id="sdBackupTrack" hidden><div class="progress-fill" id="sdBackupBar"></div></div>
-                <span class="subtle-note" id="sdBackupStatus"></span>
-              </div>
-            </div>
           </section>
 
           <section class="settings-panel" data-panel="steps">
@@ -7326,6 +7321,37 @@ std::string_view webControlPageHtml()
                 <button class="secondary-button" id="checkConfigButton" type="button">Check</button>
                 <button class="primary-button" id="saveConfigButton" type="button" disabled>Save Config</button>
                 <span class="subtle-note">Save shows what changes first. Core applies the hardware sections at once; the camera screen reads display, battery and gyro settings when it restarts.</span>
+              </div>
+            </div>
+
+            <!-- SD Card Backup: dd of the system card, PiShrink and xz onto the recording drive, by the root helper
+                 apertar-sd-backup (README, Back up the SD card). State comes from get_state "sd_backup". -->
+            <div class="settings-card" id="settingsSdBackupCard" data-search="sd card backup image pishrink xz dd clone copy system card download">
+              <div class="settings-card-head wrap-head">
+                <div>
+                  <h3 class="settings-card-title">SD Card Backup</h3>
+                  <p class="settings-card-copy">Saves a compressed image of the SD card (the system) on the recording drive: dd copies the card, PiShrink shrinks the image, xz compresses it.</p>
+                </div>
+              </div>
+              <div class="sd-backup-body">
+                <div class="sd-backup-actions">
+                  <button class="secondary-button" id="sdBackupStartButton" type="button">Back up SD card</button>
+                  <button class="secondary-button" id="sdBackupCancelButton" type="button" hidden>Cancel</button>
+                </div>
+                <div class="sd-backup-progress" id="sdBackupProgress" hidden>
+                  <div class="sd-backup-line"><span id="sdBackupCopyLabel">Copy</span></div>
+                  <div class="progress-track"><div class="progress-fill" id="sdBackupCopyBar"></div></div>
+                  <div class="sd-backup-line"><span id="sdBackupShrinkLine" class="subtle-note"></span></div>
+                  <div class="sd-backup-line"><span id="sdBackupCompressLabel">Compress</span></div>
+                  <div class="progress-track"><div class="progress-fill" id="sdBackupCompressBar"></div></div>
+                  <div class="sd-backup-line"><span id="sdBackupOverallLabel">Overall</span><span id="sdBackupElapsed" class="subtle-note"></span></div>
+                  <div class="progress-track"><div class="progress-fill" id="sdBackupOverallBar"></div></div>
+                </div>
+                <span class="subtle-note" id="sdBackupStatus"></span>
+                <div class="sd-backup-actions">
+                  <button class="secondary-button" id="sdBackupDownloadButton" type="button" disabled>Download</button>
+                  <span class="subtle-note" id="sdBackupLatest">No image on the recording drive.</span>
+                </div>
               </div>
             </div>
           </section>
@@ -7668,6 +7694,7 @@ std::string_view webControlPageHtml()
                 <button type="button" role="menuitem" data-pb-filter="still">Stills</button>
                 <button type="button" role="menuitem" data-pb-filter="timelapse">Timelapse</button>
                 <button type="button" role="menuitem" data-pb-filter="audio">Audio</button>
+                <button type="button" role="menuitem" data-pb-filter="image">SD images</button>
               </div>
             </div>
             <button class="pb-top-button" id="pbBackButton" type="button">
@@ -7972,7 +7999,7 @@ std::string_view webControlPageHtml()
       },
       system: {
         title: "System",
-        copy: "Clock, performance, heat, boot and the config file",
+        copy: "Clock, performance, heat, boot, the config file and the SD card backup",
       },
       info: {
         title: "Info",
@@ -13485,6 +13512,7 @@ std::string_view webControlPageHtml()
       still: { title: "Still Browser", show: "Stills", section: "STILLS", noun: "still(s)", none: "No stills found in " },
       timelapse: { title: "Timelapse Browser", show: "Timelapse", section: "TIMELAPSE", noun: "timelapse(s)", none: "No timelapses found in " },
       audio: { title: "Audio Browser", show: "Audio", section: "AUDIO", noun: "recording(s)", none: "No audio recordings found in " },
+      image: { title: "SD Image Browser", show: "SD images", section: "SD IMAGES", noun: "image(s)", none: "No SD images found in " },
     };
 
     function mediaItemCategory(item) {
@@ -13494,6 +13522,8 @@ std::string_view webControlPageHtml()
         return "audio";
       if (item && item.kind === "still")
         return "still";
+      if (item && item.kind === "image")
+        return "image";
       const type = String(item && item.type || "").toLowerCase();
       if (type.includes("timelapse"))
         return "timelapse";
@@ -13640,6 +13670,12 @@ std::string_view webControlPageHtml()
     }
 
     function pbOpenClip(item) {
+      if (item && item.kind === "image") {
+        // An SD image has no viewer: a tap downloads it (a plain navigation, the browser's download manager takes it).
+        window.location.href = String(item.download_url || "");
+        showToast("Download of " + (item.name || "the SD image") + " starts.", false);
+        return;
+      }
       void pbvOpen(item);
     }
 
@@ -13656,7 +13692,7 @@ std::string_view webControlPageHtml()
       thumb.className = "pb-thumb";
       const none = document.createElement("span");
       none.className = "pb-nopreview";
-      none.textContent = "NO PREVIEW";
+      none.textContent = item.kind === "image" ? "SD IMAGE" : "NO PREVIEW";
       thumb.appendChild(none);
       const badge = document.createElement("span");
       badge.className = "pb-badge";
@@ -13665,7 +13701,7 @@ std::string_view webControlPageHtml()
       const category = mediaItemCategory(item);
       const duration = document.createElement("span");
       duration.className = "pb-pill duration";
-      duration.textContent = category === "still" ? "STILL" : (category === "audio" ? "WAV" : String(item.duration_text || "--"));
+      duration.textContent = category === "still" ? "STILL" : (category === "audio" ? "WAV" : (category === "image" ? String(item.size_text || "--") : String(item.duration_text || "--")));
       thumb.appendChild(duration);
       const missing = Number(item.missing_frames || 0) + Number(item.empty_frames || 0);
       if (missing > 0 && !item.ramp) {
@@ -13868,11 +13904,12 @@ std::string_view webControlPageHtml()
       if (items.length === 0)
         return;
       state.pb.removeTargets = items;
-      setText("pbRemoveTitle", single ? "Remove Clip?" : "Remove Selected Clips?");
-      setText("pbRemoveCount", single ? "1 clip selected" : items.length + " clip(s) selected");
+      const imagesOnly = items.every((item) => item.kind === "image");
+      setText("pbRemoveTitle", imagesOnly ? "Remove SD Image?" : (single ? "Remove Clip?" : "Remove Selected Clips?"));
+      setText("pbRemoveCount", imagesOnly ? items.length + " SD image(s) selected" : (single ? "1 clip selected" : items.length + " clip(s) selected"));
       setText("pbRemoveName", items[0].name || items[0].id);
       setText("pbRemoveMore", (items.length > 1 ? "+" + (items.length - 1) + " more. " : "") + "This action is permanent.");
-      setText("pbRemoveConfirm", single ? "Remove Clip" : "Remove Clips");
+      setText("pbRemoveConfirm", imagesOnly ? "Remove Image" : (single ? "Remove Clip" : "Remove Clips"));
       document.getElementById("pbRemoveScrim").classList.remove("hidden");
       document.getElementById("pbRemoveCancel").focus();
     }
@@ -13915,6 +13952,10 @@ std::string_view webControlPageHtml()
       const items = pbSelectedItems();
       if (items.length === 0)
         return;
+      if (items.length === 1 && items[0].kind === "image") {
+        pbOpenClip(items[0]);
+        return;
+      }
       const link = document.createElement("a");
       link.href = "/api/media/download-selected?" + mediaSelectionQuery(items);
       link.download = "Apertar-Media-Selection.zip";
@@ -23300,6 +23341,11 @@ std::string_view webControlPageHtml()
       return h > 0 ? h + ":" + two(m) + ":" + two(s) : m + ":" + two(s);
     }
 
+    function sdBackupFraction(done, total) {
+      const t = Number(total || 0);
+      return t > 0 ? Math.max(0, Math.min(1, Number(done || 0) / t)) : 0;
+    }
+
     function renderSdBackupCard(snapshot) {
       const card = document.getElementById("settingsSdBackupCard");
       if (!card || !snapshot)
@@ -23307,28 +23353,43 @@ std::string_view webControlPageHtml()
       const backup = snapshot.sd_backup || { state: "idle" };
       const stateName = String(backup.state || "idle");
       const running = stateName === "copy" || stateName === "shrink" || stateName === "compress";
-      const track = document.getElementById("sdBackupTrack");
-      const bar = document.getElementById("sdBackupBar");
+      const finished = stateName === "done";
       const startButton = document.getElementById("sdBackupStartButton");
       const cancelButton = document.getElementById("sdBackupCancelButton");
-      track.hidden = !running;
+      const downloadButton = document.getElementById("sdBackupDownloadButton");
+      document.getElementById("sdBackupProgress").hidden = !running;
       cancelButton.hidden = !running;
       startButton.disabled = running;
-      const indeterminate = stateName === "shrink" || (running && !(Number(backup.bytes_total) > 0));
-      bar.classList.toggle("indeterminate", indeterminate);
-      let percent = 0;
-      if (running && !indeterminate)
-        percent = Math.max(0, Math.min(100, 100 * Number(backup.bytes_done || 0) / Number(backup.bytes_total)));
-      bar.style.width = indeterminate ? "" : percent.toFixed(1) + "%";
-      const elapsed = " \u00b7 " + sdBackupDuration(backup.elapsed_ms);
-      let text = "";
+
+      // Copy bar: full once the copy phase is over. Compress bar: empty before, full after.
+      const copyTotal = Number(backup.copy_total || 0);
+      const copyDone = stateName === "copy" ? Number(backup.copy_done || 0) : copyTotal;
+      const compressTotal = Number(backup.compress_total || 0);
+      const compressDone = stateName === "compress" ? Number(backup.compress_done || 0) : 0;
+      const copyFraction = stateName === "copy" ? sdBackupFraction(copyDone, copyTotal) : 1;
+      const compressFraction = stateName === "compress" ? sdBackupFraction(compressDone, compressTotal) : 0;
+      // Overall: copy 60 %, shrink 10 % (0.6 at its start, 0.7 when compress starts), compress 30 %.
+      let overall = 0;
       if (stateName === "copy")
-        text = "Copying the SD card \u00b7 " + sdBackupGB(backup.bytes_done) + " of " + sdBackupGB(backup.bytes_total) + " GB" + elapsed;
+        overall = copyFraction * 0.6;
       else if (stateName === "shrink")
-        text = "Shrinking the image" + elapsed;
+        overall = 0.6;
       else if (stateName === "compress")
-        text = "Compressing \u00b7 " + sdBackupGB(backup.bytes_done) + " of " + sdBackupGB(backup.bytes_total) + " GB" + elapsed;
-      else if (stateName === "done") {
+        overall = 0.7 + compressFraction * 0.3;
+      else if (finished)
+        overall = 1;
+      const overallPercent = Math.round(overall * 100);
+      document.getElementById("sdBackupCopyBar").style.width = (copyFraction * 100).toFixed(1) + "%";
+      document.getElementById("sdBackupCompressBar").style.width = (compressFraction * 100).toFixed(1) + "%";
+      document.getElementById("sdBackupOverallBar").style.width = (overall * 100).toFixed(1) + "%";
+      setText("sdBackupCopyLabel", "Copy \u00b7 " + sdBackupGB(copyDone) + " of " + sdBackupGB(copyTotal) + " GB");
+      setText("sdBackupCompressLabel", "Compress \u00b7 " + sdBackupGB(compressDone) + " of " + sdBackupGB(compressTotal) + " GB");
+      setText("sdBackupOverallLabel", "Overall \u00b7 " + overallPercent + " %");
+      setText("sdBackupElapsed", "Time " + sdBackupDuration(backup.elapsed_ms));
+      setText("sdBackupShrinkLine", stateName === "shrink" ? "Shrinking the image" : "");
+
+      let text = "";
+      if (finished) {
         const name = String(backup.path || "").split("/").pop();
         text = "Saved " + name + " (" + sdBackupGB(backup.size) + " GB) on the recording drive. Time " + sdBackupDuration(backup.elapsed_ms) + ".";
       } else if (stateName === "failed")
@@ -23336,6 +23397,12 @@ std::string_view webControlPageHtml()
       else if (stateName === "cancelled")
         text = "Backup cancelled; partial files removed.";
       setText("sdBackupStatus", text);
+
+      const latest = backup.latest_image || null;
+      downloadButton.disabled = !latest || running;
+      setText("sdBackupLatest", latest
+        ? "Latest image: " + latest.name + " (" + sdBackupGB(latest.size) + " GB)"
+        : "No image on the recording drive.");
     }
 
     function initSdBackupCard() {
@@ -23347,6 +23414,10 @@ std::string_view webControlPageHtml()
         } catch (error) {
           showToast(error.message, true);
         }
+      });
+      document.getElementById("sdBackupDownloadButton").addEventListener("click", () => {
+        // A plain navigation: the browser's download manager takes the multi-GB file.
+        window.location.href = "/api/sd-backup/download";
       });
       document.getElementById("sdBackupCancelButton").addEventListener("click", async () => {
         try {

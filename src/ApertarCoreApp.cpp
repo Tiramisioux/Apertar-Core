@@ -6834,6 +6834,56 @@ bool isSafeMediaRelativeId(const std::string &id)
     return true;
 }
 
+// SD backup images in the media root: Apertar_SD_<digits and underscores>.img.xz, a plain file name.
+bool isSdBackupImageName(const std::string &name)
+{
+    static const std::string prefix = "Apertar_SD_", suffix = ".img.xz";
+    if (name.size() <= prefix.size() + suffix.size() || name.compare(0, prefix.size(), prefix) != 0 ||
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+        return false;
+    for (size_t i = prefix.size(); i < name.size() - suffix.size(); ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(name[i])) && name[i] != '_')
+            return false;
+    }
+    return true;
+}
+
+// The image file for `id` directly in the media root, or nullopt.
+std::optional<std::filesystem::path> sdBackupImagePath(const std::filesystem::path &mediaRoot, const std::string &id)
+{
+    if (!isSdBackupImageName(id))
+        return std::nullopt;
+    const std::filesystem::path path = mediaRoot / id;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) || ec)
+        return std::nullopt;
+    return path;
+}
+
+// All images in the media root, newest name (the name holds the timestamp) first.
+std::vector<std::pair<std::string, uint64_t>> listSdBackupImages(const std::filesystem::path &mediaRoot)
+{
+    std::vector<std::pair<std::string, uint64_t>> images;
+    std::error_code ec;
+    for (const auto &entry : std::filesystem::directory_iterator(mediaRoot, ec)) {
+        if (ec)
+            break;
+        const std::string name = entry.path().filename().string();
+        if (!isSdBackupImageName(name) || !entry.is_regular_file(ec) || ec) {
+            ec.clear();
+            continue;
+        }
+        const uintmax_t size = entry.file_size(ec);
+        if (ec) {
+            ec.clear();
+            continue;
+        }
+        images.emplace_back(name, static_cast<uint64_t>(size));
+    }
+    std::sort(images.begin(), images.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    return images;
+}
+
 std::vector<MediaSelection> mediaSelectionsFromQuery(const std::string &query, std::string *errorMessage)
 {
     std::vector<MediaSelection> selections;
@@ -6850,7 +6900,7 @@ std::vector<MediaSelection> mediaSelectionsFromQuery(const std::string &query, s
         selection.kind = value.substr(0, separator);
         selection.id = value.substr(separator + 1);
 
-        if ((selection.kind != "folder" && selection.kind != "still") || !isSafeMediaRelativeId(selection.id)) {
+        if ((selection.kind != "folder" && selection.kind != "still" && selection.kind != "image") || !isSafeMediaRelativeId(selection.id)) {
             if (errorMessage)
                 *errorMessage = "Selected media item is invalid.";
             return {};
@@ -7383,6 +7433,17 @@ std::optional<std::vector<std::string>> mediaSelectionZipEntries(const std::file
             continue;
         }
 
+        if (selection.kind == "image") {
+            if (!sdBackupImagePath(mediaRoot, selection.id)) {
+                if (errorMessage)
+                    *errorMessage = "Selected SD image not found.";
+                return std::nullopt;
+            }
+            if (seenEntries.insert(selection.id).second)
+                relativeEntries.push_back(selection.id);
+            continue;
+        }
+
         if (selection.kind == "still") {
             const std::vector<std::filesystem::path> files = stillGroupFilesForId(mediaRoot, selection.id);
             if (files.empty()) {
@@ -7461,6 +7522,18 @@ std::optional<MediaDeletionTargets> mediaSelectionDeletionTargets(const std::fil
             ec.clear();
 
             if (!addTarget(*itemPath, true))
+                return std::nullopt;
+            continue;
+        }
+
+        if (selection.kind == "image") {
+            const auto imagePath = sdBackupImagePath(mediaRoot, selection.id);
+            if (!imagePath) {
+                if (errorMessage)
+                    *errorMessage = "Selected SD image not found.";
+                return std::nullopt;
+            }
+            if (!addTarget(*imagePath, false))
                 return std::nullopt;
             continue;
         }
@@ -7558,6 +7631,27 @@ void streamFileToClient(int clientFd, const std::filesystem::path &path, const s
         if (!sendFileChunk(clientFd, buffer.data(), static_cast<size_t>(bytesRead)))
             break;
     }
+}
+
+// An SD backup image as an attachment with its length (xz data: no compression on the wire).
+WebServer::Response sdBackupImageResponse(const std::filesystem::path &filePath)
+{
+    WebServer::Response response;
+    std::error_code ec;
+    const uintmax_t size = std::filesystem::file_size(filePath, ec);
+    if (ec) {
+        response.status = 404;
+        response.contentType = "application/json; charset=utf-8";
+        response.body = errorReply(-1, "SD image not found.");
+        return response;
+    }
+    response.contentType = "application/x-xz";
+    response.streaming = true;
+    response.headers.push_back({"Content-Disposition",
+                                "attachment; filename=\"" + sanitizeDownloadFileName(filePath.filename().string()) + "\""});
+    response.headers.push_back({"Content-Length", std::to_string(static_cast<uint64_t>(size))});
+    response.streamWriter = [filePath](int clientFd) { streamFileToClient(clientFd, filePath, playbackYieldActive); };
+    return response;
 }
 
 // T51: bytes [first, last] of a file, from a descriptor of our own (O_CLOEXEC, so a forked zip or sudo helper never
@@ -7955,6 +8049,32 @@ std::vector<MediaLibraryItem> discoverMediaLibraryItems(const std::filesystem::p
             item.downloadUrl = mediaDownloadUrl(item.kind, item.id);
             items.push_back(std::move(item));
             ec.clear();
+        }
+    }
+
+    // SD backup images in the media root (a directory listing; skipped in a hold, like the other card reads).
+    if (!held) {
+        for (const auto &[imageName, imageSize] : listSdBackupImages(mediaRoot)) {
+            MediaLibraryItem item;
+            item.id = imageName;
+            item.kind = "image";
+            item.category = "image";
+            item.type = "SD image";
+            item.name = imageName;
+            item.sizeBytes = imageSize;
+            item.sizeText = formatBytesHuman(imageSize);
+            item.fileCount = 1;
+            item.durationText = "--";
+            item.fpsText = "--";
+            std::error_code timeEc;
+            const auto imageTime = std::filesystem::last_write_time(mediaRoot / imageName, timeEc);
+            if (!timeEc) {
+                item.modifiedTime = imageTime;
+                item.modifiedText = formatFileTimestampHuman(imageTime);
+                item.modifiedMs = fileTimeToUnixMilliseconds(imageTime);
+            }
+            item.downloadUrl = mediaDownloadUrl(item.kind, item.id);
+            items.push_back(std::move(item));
         }
     }
 
@@ -9433,11 +9553,46 @@ WebServer::Response ApertarCoreApp::handleWebRequest(const WebServer::Request &r
             return response;
         }
 
+        if (kind == "image") {
+            const auto imagePath = sdBackupImagePath(mediaRoot, id);
+            if (!imagePath) {
+                WebServer::Response response;
+                response.status = 404;
+                response.contentType = "application/json; charset=utf-8";
+                response.body = errorReply(-1, "SD image not found.");
+                return response;
+            }
+            return sdBackupImageResponse(*imagePath);
+        }
+
         WebServer::Response response;
         response.status = 400;
         response.contentType = "application/json; charset=utf-8";
         response.body = errorReply(-1, "Unsupported media item type.");
         return response;
+    }
+
+    // The newest SD backup image as a download.
+    if (request.method == "GET" && request.path == "/api/sd-backup/download") {
+        if (sdBackupRunning_.load()) {
+            WebServer::Response response;
+            response.status = 409;
+            response.contentType = "application/json; charset=utf-8";
+            response.body = errorReply(-1, "The SD backup is running. Download starts after the backup finishes.");
+            return response;
+        }
+        if (const std::string hold = playbackHoldReason(); !hold.empty())
+            return holdResponse(hold);
+        const std::filesystem::path mediaRoot(options_.mediaRoot);
+        const auto images = listSdBackupImages(mediaRoot);
+        if (images.empty()) {
+            WebServer::Response response;
+            response.status = 404;
+            response.contentType = "application/json; charset=utf-8";
+            response.body = errorReply(-1, "No SD image on the recording drive.");
+            return response;
+        }
+        return sdBackupImageResponse(mediaRoot / images.front().first);
     }
 
     if (request.method == "GET" && request.path == "/api/media/download-selected") {
@@ -9688,6 +9843,17 @@ WebServer::Response ApertarCoreApp::handleWebRequest(const WebServer::Request &r
                 if (ec)
                     break;
             }
+        } else if (kind == "image") {
+            const auto imagePath = sdBackupImagePath(mediaRoot, id);
+            if (!imagePath) {
+                WebServer::Response response;
+                response.status = 404;
+                response.contentType = "application/json; charset=utf-8";
+                response.body = errorReply(-1, "SD image not found.");
+                return response;
+            }
+            if (std::filesystem::remove(*imagePath, ec))
+                ++removedCount;
         } else {
             WebServer::Response response;
             response.status = 400;
@@ -9706,6 +9872,7 @@ WebServer::Response ApertarCoreApp::handleWebRequest(const WebServer::Request &r
 
         WebServer::Response response;
         response.contentType = "application/json; charset=utf-8";
+        sdBackupLatestScanMs_.store(0);   // an SD image may have gone
         trimMediaAfterDelete(freeBeforeDelete);   // a request only; the worker waits until the delete scope has ended
         response.body = okReply(-1, "\"removed_count\":" + std::to_string(static_cast<uint64_t>(removedCount)));
         return response;
@@ -9776,6 +9943,7 @@ WebServer::Response ApertarCoreApp::handleWebRequest(const WebServer::Request &r
 
         WebServer::Response response;
         response.contentType = "application/json; charset=utf-8";
+        sdBackupLatestScanMs_.store(0);   // an SD image may have gone
         trimMediaAfterDelete(freeBeforeDelete);
         response.body = okReply(
             -1,
@@ -12733,6 +12901,7 @@ bool ApertarCoreApp::startSdBackup(std::string *error)
         sdBackupState_ = "copy";
         sdBackupDone_ = 0;
         sdBackupTotal_ = 0;
+        sdBackupCopyDone_ = sdBackupCopyTotal_ = sdBackupCompressDone_ = sdBackupCompressTotal_ = 0;
         sdBackupSize_ = 0;
         sdBackupPath_.clear();
         sdBackupError_.clear();
@@ -12810,16 +12979,26 @@ void ApertarCoreApp::runSdBackup()
             sdBackupState_ = "copy";
             sdBackupTotal_ = a;
             sdBackupDone_ = 0;
+            sdBackupCopyTotal_ = a;
+            sdBackupCopyDone_ = 0;
         } else if (line == "phase shrink") {
             sdBackupState_ = "shrink";
+            sdBackupCopyDone_ = sdBackupCopyTotal_;   // the copy is complete when the shrink starts
             sdBackupDone_ = 0;
             sdBackupTotal_ = 0;
         } else if (std::sscanf(line.c_str(), "phase compress %llu", &a) == 1) {
             sdBackupState_ = "compress";
+            sdBackupCopyDone_ = sdBackupCopyTotal_;
             sdBackupTotal_ = a;
             sdBackupDone_ = 0;
+            sdBackupCompressTotal_ = a;
+            sdBackupCompressDone_ = 0;
         } else if (std::sscanf(line.c_str(), "progress %llu", &a) == 1) {
             sdBackupDone_ = a;
+            if (sdBackupState_ == "copy")
+                sdBackupCopyDone_ = a;
+            else if (sdBackupState_ == "compress")
+                sdBackupCompressDone_ = a;
         } else if (std::sscanf(line.c_str(), "done %1023s %llu", pathText, &b) == 2) {
             sawDone = true;
             donePath = pathText;
@@ -12895,6 +13074,8 @@ void ApertarCoreApp::runSdBackup()
             sdBackupPath_ = donePath;
             sdBackupSize_ = doneSize;
             sdBackupDone_ = sdBackupTotal_;
+            sdBackupCopyDone_ = sdBackupCopyTotal_;
+            sdBackupCompressDone_ = sdBackupCompressTotal_;
         } else if (cancelled) {
             sdBackupState_ = "cancelled";
         } else {
@@ -12905,12 +13086,33 @@ void ApertarCoreApp::runSdBackup()
         finalState = sdBackupState_;
     }
     std::cerr << "ApertarCore SD backup: end code=" << code << " state=" << finalState << "\n";
+    sdBackupLatestScanMs_.store(0);   // the next get_state looks for the new image
     sdBackupRunning_.store(false);
+}
+
+// The newest image on the recording drive, from a cache that is renewed every few seconds and after a backup ends.
+std::string ApertarCoreApp::sdBackupLatestImageJson() const
+{
+    const int64_t now = trimNowMs();
+    const int64_t scanned = sdBackupLatestScanMs_.load();
+    std::lock_guard<std::mutex> lock(sdBackupLatestMutex_);
+    if (scanned == 0 || now - scanned > 5000 || now < scanned) {
+        sdBackupLatestJson_ = "null";
+        if (!sdBackupRunning_.load() && isMountedPath(options_.mediaRoot)) {
+            const auto images = listSdBackupImages(std::filesystem::path(options_.mediaRoot));
+            if (!images.empty())
+                sdBackupLatestJson_ = "{\"name\":\"" + escapeJson(images.front().first) + "\",\"size\":" +
+                                      std::to_string(images.front().second) + "}";
+        }
+        sdBackupLatestScanMs_.store(now);
+    }
+    return sdBackupLatestJson_;
 }
 
 // The "sd_backup" object of get_state.
 std::string ApertarCoreApp::sdBackupStateJson() const
 {
+    const std::string latestImage = sdBackupLatestImageJson();   // before sdBackupMutex_: it takes its own lock
     std::lock_guard<std::mutex> lock(sdBackupMutex_);
     int64_t elapsedMs = 0;
     if (sdBackupStartedSteadyMs_ > 0)
@@ -12923,6 +13125,11 @@ std::string ApertarCoreApp::sdBackupStateJson() const
         << ",\"elapsed_ms\":" << elapsedMs
         << ",\"path\":\"" << escapeJson(sdBackupPath_) << "\""
         << ",\"size\":" << sdBackupSize_
+        << ",\"copy_done\":" << sdBackupCopyDone_
+        << ",\"copy_total\":" << sdBackupCopyTotal_
+        << ",\"compress_done\":" << sdBackupCompressDone_
+        << ",\"compress_total\":" << sdBackupCompressTotal_
+        << ",\"latest_image\":" << latestImage
         << ",\"error\":\"" << escapeJson(sdBackupError_) << "\"}";
     return out.str();
 }

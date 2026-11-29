@@ -188,6 +188,7 @@ private:
     void runSdBackup();
     void stopSdBackup();
     std::string sdBackupStateJson() const;
+    std::string sdBackupLatestImageJson() const;
     void waitForMediaTrim(const std::string &commandName, int blockMs);
     // Merge worker for split clips ([storage] frames_per_folder, cdng/ClipMerge.hpp), on the trim worker's pattern:
     // clipMerge() only requests a scan; one thread (nice 10) renames part_*/ frames back into the clip root while the
@@ -398,6 +399,13 @@ private:
     uint64_t sdBackupDone_ = 0;
     uint64_t sdBackupTotal_ = 0;
     uint64_t sdBackupSize_ = 0;
+    uint64_t sdBackupCopyDone_ = 0;                 // kept once the compress phase starts
+    uint64_t sdBackupCopyTotal_ = 0;
+    uint64_t sdBackupCompressDone_ = 0;
+    uint64_t sdBackupCompressTotal_ = 0;
+    mutable std::mutex sdBackupLatestMutex_;        // the newest-image cache (get_state)
+    mutable std::string sdBackupLatestJson_ = "null";
+    mutable std::atomic<int64_t> sdBackupLatestScanMs_{0};
     int64_t sdBackupStartedMs_ = 0;                 // unix ms
     int64_t sdBackupStartedSteadyMs_ = 0;
     int64_t sdBackupEndedSteadyMs_ = 0;
