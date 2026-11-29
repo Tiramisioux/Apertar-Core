@@ -10084,7 +10084,7 @@ std::string_view webControlPageHtml()
       const target = Number(state.ladderServer && state.ladderServer.target_minutes) || 25;
       const storageText = !hasStorage ? ""
         : " · " + (storageFps > 0 ? "storage max " + storageFps + " fps" : "storage: drops frames") + " (" + storageName
-          + (storageMinutes > 0 && storageMinutes < target ? ", " + storageMinutes + " min" : "") + ")";
+          + (storageMinutes > 0 && storageMinutes < target ? ", tested on " + storageMinutes + "-min takes" : "") + ")";
       const meta = createDomElement("div", "ladder-pool-meta", ladderSizeText(mode) + " · " + ladderAspectText(mode) + " · "
         + (ladderClassName(mode) ? ladderClassName(mode) + " · " : "") + (ceiling > 0 ? "sensor max " + ceiling + " fps" : "cannot record")
         + storageText + (crop.cropIn ? " · crop in" : "") + " · " + ladderFrameMB(mode, "none").toFixed(1) + " MB/frame");
@@ -10374,7 +10374,8 @@ std::string_view webControlPageHtml()
         input.className = "settings-input";
         input.type = "text";
         input.inputMode = "decimal";
-        input.placeholder = "Add values, e.g. 33, 48";
+        const addExamples = { iso: "250, 500", shutter_angle: "172.8, 90", fps: "33, 48", wb: "4300, 6500" };
+        input.placeholder = "Add values, e.g. " + (addExamples[list.name] || "33, 48");
         const add = () => {
           const added = input.value.split(/[ ,;]+/).map(Number).filter((value) => isFinite(value) && value > 0);
           if (added.length === 0)

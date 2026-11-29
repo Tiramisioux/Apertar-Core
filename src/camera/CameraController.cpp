@@ -12455,7 +12455,7 @@ void CameraController::fillLimitFieldsLocked(CaptureSettings &out) const
     if (out.dynresTdnRestore && ladderActiveForLocked(out))
         out.limitWhy += " Dynamic resolution turned preview temporal denoise off for this mode; it comes back on in an HD mode.";
     if (ladderOverride_ && modeLadder_.enabled)
-        out.limitWhy += " You chose this mode: Dynamic resolution waits for the next fps change.";
+        out.limitWhy += " Picked by hand: Dynamic resolution changes the mode at the next fps change.";
 }
 
 // The editor's extras for one mode: the sensor window the probe reports, the binning, and the FPS

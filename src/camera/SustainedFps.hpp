@@ -384,7 +384,8 @@ inline std::string shortOfTargetText(unsigned minutes)
 // The fps in use is above what the table measured for the mode: information, nothing is held back.
 inline std::string aboveMeasuredText(double fps, double measuredFps)
 {
-    return " " + wholeFps(fps) + " fps is above the " + wholeFps(measuredFps) + " fps the limits give for this mode: dropped frames are possible.";
+    (void)measuredFps;
+    return " At " + wholeFps(fps) + " fps frames may drop.";
 }
 
 // The one sentence under the fps picker for the running mode (limit_why): what it holds, then what the levers
@@ -404,7 +405,7 @@ inline std::string whyText(const Context &context, const Mode &mode, const Cap &
         text = name + " drops frames at every fps tried on this " + storageName(context.storage) + " (" +
                labelName(cap.row.label) + ").";
     } else {
-        text = name + " holds " + wholeFps(cap.fps) + " fps for " + std::to_string(cap.row.minutes) + "-minute takes on this " + storageName(context.storage) +
+        text = name + ": " + wholeFps(cap.fps) + " fps for " + std::to_string(cap.row.minutes) + "-minute takes on this " + storageName(context.storage) +
                " (" + labelName(cap.row.label) + ")." + shortOfTargetText(cap.row.minutes);
         if (cap.row.fpsShort > cap.limit)
             text += " " + wholeFps(cap.row.fpsShort) + " fps holds up to 8 minutes (measured).";
@@ -413,8 +414,7 @@ inline std::string whyText(const Context &context, const Mode &mode, const Cap &
             free.lock = false;
             const Cap without = capFor(free, mode, sensorCeiling, cap.row.compression);
             if (without.fps > cap.fps)
-                text += " Phase lock is on: " + name + " holds " + wholeFps(cap.fps) + " fps instead of " +
-                        wholeFps(without.fps) + ".";
+                text += " Without phase lock: " + wholeFps(without.fps) + " fps.";
         }
         if (!context.splitOn && context.fatLike && cap.lever == std::string("split"))
             text += " Split long takes is off: takes over " + std::to_string(kTargetMinutes) + " minutes slow down above " +
