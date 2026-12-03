@@ -148,13 +148,21 @@ fi
 # zeros, so the drive needs room for all of it; the card is still read only where blocks are in use.
 # Progress, both modes: the position in the image (e2image writes in block order), total END.
 MODE=dd
+TOTAL=$END   # bytes read from the card
 if [ "$(findmnt -n -o FSTYPE / 2>/dev/null)" = ext4 ] && [ "$ROOT_START" -gt 0 ] && [ "$ROOT_END" -eq "$END" ] &&
    [ -b "/dev/$ROOT_PART" ] && command -v e2image >/dev/null 2>&1 && command -v truncate >/dev/null 2>&1; then
-    MODE=e2image
+    BS=$(stat -f -c %S / 2>/dev/null)
+    USED_K=$(df -P -k / 2>/dev/null | awk 'NR==2 {print $3}')
+    case "$BS$USED_K" in
+        ""|*[!0-9]*) ;;
+        *)
+            MODE=e2image
+            # first estimate; e2image's own block count replaces it once its scan is done
+            TOTAL=$((ROOT_START + USED_K * 1024)) ;;
+    esac
 fi
-TOTAL=$END
-NEED=$((TOTAL + 1073741824))
-log "copy mode $MODE: $TOTAL bytes image from $SRCDEV (card $CARD bytes)"
+NEED=$((END + 1073741824))   # the image is END bytes long; exFAT stores its holes as zeros
+log "copy mode $MODE: about $TOTAL bytes from $SRCDEV into a $END-byte image (card $CARD bytes)"
 
 FREE_K=$(df -P -k "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
 case "$FREE_K" in
@@ -199,14 +207,27 @@ trap on_signal TERM INT HUP
 trap cleanup EXIT
 
 # dd's status=progress text (carriage-return separated, on stderr) -> "progress N" lines; other text to stderr.
+# awk with fflush: a pipe would otherwise hold the lines back in 4 KiB blocks.
 progress_filter() {
-    tr '\r' '\n' | while IFS= read -r _line; do
-        case $_line in
-            [0-9]*" bytes"*) printf 'progress %s\n' "${_line%% *}" ;;
-            ""|*" records "*) ;;
-            *) printf '%s\n' "$_line" >&2 ;;
-        esac
-    done
+    awk -v RS='[\r\n]+' '
+        /^[0-9]+ bytes/ { print "progress " $1; fflush(); next }
+        / records / { next }
+        NF { print > "/dev/stderr"; fflush("/dev/stderr") }'
+}
+
+# e2image -p text on stderr ("Copying N / M blocks (P%)", backspace and CR separated) -> one "phase copy" line
+# with the exact total once M is known, then "progress" lines: bytes read so far (boot area + N blocks).
+e2image_filter() {
+    awk -v start="$ROOT_START" -v bs="$BS" -v RS='[\b\r\n]+' '
+        / \/ [0-9]+ blocks/ {
+            for (i = 2; i < NF; i++)
+                if ($i == "/") { n = $(i - 1); m = $(i + 1) }
+            if (!sent) { printf "phase copy %.0f\n", start + m * bs; sent = 1 }
+            printf "progress %.0f\n", start + n * bs
+            fflush()
+            next
+        }
+        NF { print > "/dev/stderr"; fflush("/dev/stderr") }'
 }
 
 sync
@@ -234,19 +255,13 @@ if [ "$MODE" = e2image ]; then
     # 1. partition table and the partitions before the root file system
     copy_dd if="$SRCDEV" of="$RAW" bs=4M count="$ROOT_START" iflag=count_bytes conv=noerror,sync
     # 2. the root file system's allocated blocks, at the root partition's offset in the image
-    e2image -ra -f -O "$ROOT_START" "/dev/$ROOT_PART" "$RAW" >&2 &
+    e2image -ra -p -f -O "$ROOT_START" "/dev/$ROOT_PART" "$RAW" 2>"$TMP/copy" &
     E2_PID=$!
-    # progress: the image's length, which grows as e2image moves through the file system
-    (
-        while kill -0 "$E2_PID" 2>/dev/null; do
-            echo "progress $(stat -c %s "$RAW" 2>/dev/null || echo 0)"
-            sleep 1
-        done
-    ) &
-    P_PID=$!
-    PIDS="$E2_PID $P_PID"
+    e2image_filter <"$TMP/copy" &
+    F_PID=$!
+    PIDS="$E2_PID $F_PID"
     wait "$E2_PID"; RC=$?
-    wait "$P_PID"
+    wait "$F_PID"
     PIDS=""
     if [ "$RC" -ne 0 ]; then
         log "e2image failed ($RC) copying /dev/$ROOT_PART"
@@ -254,7 +269,6 @@ if [ "$MODE" = e2image ]; then
     fi
     # 3. the image ends where the card's last partition ends, as PiShrink expects
     truncate -s "$END" "$RAW" || { log "truncate failed"; exit 1; }
-    echo "progress $TOTAL"
 else
     copy_dd if="$SRCDEV" of="$RAW" bs=4M count="$END" iflag=count_bytes conv=noerror,sync,sparse
 fi
