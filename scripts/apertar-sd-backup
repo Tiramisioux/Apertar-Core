@@ -1,16 +1,18 @@
 #!/bin/sh
 # apertar-sd-backup <mountpoint> [--no-compress]
 #
-# Root helper that makes a compressed image of the SD card (the system disk) on the recording drive, the way
-# CineMate does: copy the card, shrink the image with PiShrink, compress it with xz (--no-compress: keep the
-# shrunk .img).
+# Root helper that saves an image of the SD card (the system disk) on the recording drive, compressed with xz
+# (--no-compress: the .img itself). Called by apertar-core (as `sudo -n /usr/local/libexec/apertar-sd-backup
+# /media/RAW [--no-compress]`) when the Settings button "Back up SD card" is pressed; Core ends it with SIGTERM
+# (sudo relays the signal to this script) when the backup is cancelled.
 #
-# The copy reads what is in use. With an ext4 root as the card's last partition (Raspberry Pi OS), dd copies
-# everything before the root partition (partition table, boot partition) and e2image -ra copies the root
-# file system's allocated blocks to their offset in the image; the free space is skipped on the card.
-# Other layouts: dd up to the end of the last partition. Called by apertar-core
-# (as `sudo -n /usr/local/libexec/apertar-sd-backup /media/RAW`) when the Settings button "Back up SD card" is
-# pressed; Core ends it with SIGTERM (sudo relays the signal to this script) when the backup is cancelled.
+# Copy, Raspberry Pi OS layout (MBR, ext4 root as the last partition): the image is made at the size the root
+# needs, not the card's. dd copies the partition table and the partitions before the root (boot); sfdisk sets
+# the root partition's size in the image (same disk ID, so the same PARTUUIDs); mkfs.ext4 makes the root file
+# system with the card's UUID and label; rsync copies the files of / into it (one file system: /boot/firmware,
+# /media, /proc, /sys, /dev, /run, /tmp stay as empty mount points); e2fsck -fn checks the result. The restored card boots with the root at the
+# image's size; raspi-config, Advanced, Expand Filesystem grows it to the card.
+# Other layouts: dd up to the end of the last partition, then PiShrink.
 #
 # The sudoers rule pins only this path, so the arguments are validated here: a mount point under /media/, then
 # optionally --no-compress. The source disk is never an argument: it is the whole disk behind /, found here.
@@ -21,13 +23,11 @@
 # Exit codes: 0 done, 1 failed, 2 bad argument or destination on the SD card, 5 tool missing,
 #             6 not enough free space, 7 cancelled.
 # Stdout, one line per event (Core reads it line by line):
-#   phase copy <total_bytes>              (bytes read from the card; sent again once e2image knows its count)
+#   phase copy <total_bytes>              (sent again with the exact total once rsync has counted the files)
 #   progress <bytes_done>                 (about once a second)
-#   image <image_bytes> <image_total>     (e2image mode: length of the image file on the drive)
-#   phase shrink
-#   phase compress <total_bytes_of_shrunk_image>
+#   phase shrink                          (dd copy only)
+#   phase compress <total_bytes_of_image>
 #   progress <bytes_done>
-#   output <xz_bytes>                     (size of the .xz file so far)
 #   done <final_path> <final_size_bytes>
 # Messages for people go to stderr.
 set -u
@@ -56,7 +56,7 @@ case "$MNT" in
     *[!A-Za-z0-9._/-]*) log "bad mount point (characters outside A-Za-z0-9._/-)"; exit 2 ;;
 esac
 
-for tool in mountpoint findmnt readlink blockdev df dd mkfifo mktemp; do
+for tool in mountpoint findmnt readlink blockdev df dd mkfifo mktemp truncate; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         log "$tool not found"
         exit 2
@@ -115,11 +115,7 @@ if [ "$(whole_disk "$DST_SRC")" = "$DISK" ]; then
     exit 2
 fi
 
-if [ ! -x "$PISHRINK" ]; then
-    log "PiShrink not found at $PISHRINK"
-    exit 5
-fi
-if ! command -v xz >/dev/null 2>&1; then
+if [ "$COMPRESS" -eq 1 ] && ! command -v xz >/dev/null 2>&1; then
     log "xz not found"
     exit 5
 fi
@@ -148,27 +144,43 @@ done
 if [ "$END" -le 0 ] || [ "$END" -gt "$CARD" ]; then
     END=$CARD
 fi
+ROOT_NUM=$(cat "/sys/class/block/$ROOT_PART/partition" 2>/dev/null || echo "")
 
-# Copy mode: e2image when the root is ext4, on this card, and its last partition; dd up to END otherwise.
-# Both write an image of END bytes. On exFAT (no sparse files) the kernel fills the skipped free space with
-# zeros, so the drive needs room for all of it; the card is still read only where blocks are in use.
-# Progress, both modes: the position in the image (e2image writes in block order), total END.
+# Copy mode. rsync: MBR, ext4 root as the last partition, tools present. dd otherwise.
 MODE=dd
-TOTAL=$END   # bytes read from the card
 if [ "$(findmnt -n -o FSTYPE / 2>/dev/null)" = ext4 ] && [ "$ROOT_START" -gt 0 ] && [ "$ROOT_END" -eq "$END" ] &&
-   [ -b "/dev/$ROOT_PART" ] && command -v e2image >/dev/null 2>&1 && command -v truncate >/dev/null 2>&1; then
-    BS=$(stat -f -c %S / 2>/dev/null)
-    USED_K=$(df -P -k / 2>/dev/null | awk 'NR==2 {print $3}')
-    case "$BS$USED_K" in
-        ""|*[!0-9]*) ;;
-        *)
-            MODE=e2image
-            # first estimate; e2image's own block count replaces it once its scan is done
-            TOTAL=$((ROOT_START + USED_K * 1024)) ;;
-    esac
+   [ -n "$ROOT_NUM" ] && [ -b "/dev/$ROOT_PART" ] &&
+   sfdisk -d "$SRCDEV" 2>/dev/null | grep -q '^label: dos'; then
+    MODE=rsync
+    for tool in rsync sfdisk losetup mkfs.ext4 blkid mount umount; do
+        command -v "$tool" >/dev/null 2>&1 || MODE=dd
+    done
 fi
-NEED=$((END + 1073741824))   # the image is END bytes long; exFAT stores its holes as zeros
-log "copy mode $MODE: about $TOTAL bytes from $SRCDEV into a $END-byte image (card $CARD bytes)"
+
+if [ "$MODE" = rsync ]; then
+    USED=$(df -P -B1 / 2>/dev/null | awk 'NR==2 {print $3}')
+    INODES_USED=$(df -P -i / 2>/dev/null | awk 'NR==2 {print $3}')
+    case "$USED$INODES_USED" in
+        ""|*[!0-9]*) log "/: used space not readable"; exit 1 ;;
+    esac
+    # Root file system in the image: the used space + a quarter + 512 MiB (ext4 metadata, journal, reserve),
+    # whole MiB. Inodes: the default (one per 16 KiB) or 1.5 x the used ones + 64 Ki, whichever is more.
+    FS_BYTES=$(( (USED + USED / 4 + 536870912 + 1048575) / 1048576 * 1048576 ))
+    IMG_BYTES=$((ROOT_START + FS_BYTES))
+    INODES=$((INODES_USED * 3 / 2 + 65536))
+    [ "$INODES" -lt $((FS_BYTES / 16384)) ] && INODES=$((FS_BYTES / 16384))
+    TOTAL=$((ROOT_START + USED))   # first estimate; rsync's dry run gives the exact one
+    NEED=$((IMG_BYTES + 1073741824))
+else
+    if [ ! -x "$PISHRINK" ]; then
+        log "PiShrink not found at $PISHRINK"
+        exit 5
+    fi
+    IMG_BYTES=$END
+    TOTAL=$END
+    NEED=$((END + 1073741824))
+fi
+log "copy mode $MODE: a $IMG_BYTES-byte image from $SRCDEV (card $CARD bytes)"
 
 FREE_K=$(df -P -k "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
 case "$FREE_K" in
@@ -187,8 +199,10 @@ FINAL="$IMG.xz"
 PART="$FINAL.part"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/apertar-sd-backup.XXXXXX") || { log "mktemp failed"; exit 1; }
 PIDS=""
+LOOP=""
+MOUNTED=""
 
-# Ends every child (and PiShrink's own children) and waits for them.
+# Ends every child (and their own children) and waits for them.
 kill_children() {
     for _p in $PIDS; do
         pkill -TERM -P "$_p" 2>/dev/null
@@ -200,7 +214,20 @@ kill_children() {
     PIDS=""
 }
 
+# The image's root file system: unmount it and free the loop device (also on cancel and failure).
+release_image() {
+    if [ -n "$MOUNTED" ]; then
+        umount "$MOUNTED" 2>/dev/null || umount -l "$MOUNTED" 2>/dev/null
+        MOUNTED=""
+    fi
+    if [ -n "$LOOP" ]; then
+        losetup -d "$LOOP" 2>/dev/null
+        LOOP=""
+    fi
+}
+
 cleanup() {
+    release_image
     rm -f "$RAW" "$PART" 2>/dev/null
     rm -rf "$TMP" 2>/dev/null
 }
@@ -229,37 +256,22 @@ progress_filter() {
     done
 }
 
-# e2image -p text on stderr ("Copying N / M blocks (P%)", backspace and CR separated) -> one "phase copy" line
-# with the exact total once M is known, then "progress" lines: bytes read so far (boot area + N blocks).
-e2image_filter() {
-    _sent=""
-    $LINEBUF tr '\b\r' '\n\n' | while IFS= read -r _line || [ -n "$_line" ]; do
-        case $_line in
-            *" / "*" blocks"*)
-                _n=${_line%% / *}
-                _n=${_n##* }
-                _m=${_line#* / }
-                _m=${_m%% *}
-                case "$_n$_m" in
-                    ""|*[!0-9]*) continue ;;
-                esac
-                if [ -z "$_sent" ]; then
-                    printf 'phase copy %s\n' $((ROOT_START + _m * BS))
-                    _sent=1
-                fi
-                printf 'progress %s\n' $((ROOT_START + _n * BS)) ;;
-            "") ;;
+# rsync --info=progress2 text ("  1,234,567  12%  33.4MB/s  0:01:02 (xfr#…)", carriage-return separated, on
+# stdout) -> "progress N" lines, N = boot area + bytes copied. Other text to stderr.
+rsync_filter() {
+    set -f
+    $LINEBUF tr '\r' '\n' | while IFS= read -r _line || [ -n "$_line" ]; do
+        set -- $_line
+        case "${1-}:${2-}" in
+            [0-9]*:*%)
+                _n=$(printf '%s' "$1" | tr -d ',')
+                case "$_n" in
+                    ""|*[!0-9]*) ;;
+                    *) printf 'progress %s\n' $((ROOT_START + _n)) ;;
+                esac ;;
+            :) ;;
             *) printf '%s\n' "$_line" >&2 ;;
         esac
-    done
-}
-
-# watch_size <pid> <file> <event> [total]: once a second while <pid> runs, "<event> <file size> [total]".
-watch_size() {
-    while kill -0 "$1" 2>/dev/null; do
-        _size=$(stat -c %s "$2" 2>/dev/null || echo 0)
-        if [ $# -ge 4 ]; then echo "$3 $_size $4"; else echo "$3 $_size"; fi
-        sleep 1
     done
 }
 
@@ -281,44 +293,79 @@ copy_dd() {
     fi
 }
 
+# Runs one step in the background (so a cancel reaches it), fails the backup when it fails.
+step() {
+    _what=$1
+    shift
+    "$@" >&2 &
+    PIDS=$!
+    wait "$PIDS"; RC=$?
+    PIDS=""
+    if [ "$RC" -ne 0 ]; then
+        log "$_what failed ($RC)"
+        exit 1
+    fi
+}
+
+# rsync options: archive with hard links, ACLs, xattrs (file capabilities), sparse files; one file system.
+RSYNC_OPTS="-aHAXSx --numeric-ids --no-inc-recursive"
+
 # ---- copy ----
 echo "phase copy $TOTAL"
 mkfifo "$TMP/copy" || { log "mkfifo failed"; exit 1; }
-if [ "$MODE" = e2image ]; then
-    # 1. partition table and the partitions before the root file system
-    copy_dd if="$SRCDEV" of="$RAW" bs=4M count="$ROOT_START" iflag=count_bytes conv=noerror,sync
-    # 2. the root file system's allocated blocks, at the root partition's offset in the image
-    e2image -ra -p -f -O "$ROOT_START" "/dev/$ROOT_PART" "$RAW" 2>"$TMP/copy" &
-    E2_PID=$!
-    e2image_filter <"$TMP/copy" &
-    F_PID=$!
-    watch_size "$E2_PID" "$RAW" image "$END" &
-    W_PID=$!
-    PIDS="$E2_PID $F_PID $W_PID"
-    wait "$E2_PID"; RC=$?
-    wait "$F_PID"
-    wait "$W_PID"
+if [ "$MODE" = rsync ]; then
+    # 1. the exact total: the bytes rsync will copy (a dry run; it also warms the file list for the real run)
+    mkdir "$TMP/dry" "$TMP/root" || { log "mkdir failed"; exit 1; }
+    rsync $RSYNC_OPTS --exclude="$TMP" --exclude="$MNT" --dry-run --stats / "$TMP/dry/" >"$TMP/stats" 2>/dev/null &
+    PIDS=$!
+    wait "$PIDS"
     PIDS=""
-    if [ "$RC" -ne 0 ]; then
-        log "e2image failed ($RC) copying /dev/$ROOT_PART"
+    _t=$(sed -n 's/^Total transferred file size: \([0-9,]*\) bytes.*/\1/p' "$TMP/stats" | tr -d ',')
+    case "$_t" in
+        ""|*[!0-9]*) ;;
+        *) TOTAL=$((ROOT_START + _t)); echo "phase copy $TOTAL" ;;
+    esac
+    # 2. partition table and the partitions before the root (boot)
+    copy_dd if="$SRCDEV" of="$RAW" bs=4M count="$ROOT_START" iflag=count_bytes conv=noerror,sync
+    # 3. the image at its size; the root partition ends where the image ends (same start, same disk ID)
+    truncate -s "$IMG_BYTES" "$RAW" || { log "truncate failed"; exit 1; }
+    echo "$((ROOT_START / 512)),$((FS_BYTES / 512))" |
+        sfdisk -q --no-reread --no-tell-kernel -N "$ROOT_NUM" "$RAW" >&2 || { log "sfdisk failed"; exit 1; }
+    # 4. the root file system, with the card's UUID and label
+    LOOP=$(losetup -f --show -o "$ROOT_START" --sizelimit "$FS_BYTES" "$RAW") || { LOOP=""; log "losetup failed"; exit 1; }
+    FS_UUID=$(blkid -s UUID -o value "/dev/$ROOT_PART" 2>/dev/null)
+    FS_LABEL=$(blkid -s LABEL -o value "/dev/$ROOT_PART" 2>/dev/null)
+    set -- -q -F -N "$INODES" -E nodiscard
+    [ -n "$FS_UUID" ] && set -- "$@" -U "$FS_UUID"
+    [ -n "$FS_LABEL" ] && set -- "$@" -L "$FS_LABEL"
+    step mkfs.ext4 mkfs.ext4 "$@" "$LOOP"
+    mount -t ext4 "$LOOP" "$TMP/root" || { log "mount failed"; exit 1; }
+    MOUNTED="$TMP/root"
+    # 5. the files; 24 (files vanished while copying) is normal on a running system
+    rsync $RSYNC_OPTS --exclude="$TMP" --exclude="$MNT" --info=progress2 / "$TMP/root/" >"$TMP/copy" &
+    R_PID=$!
+    rsync_filter <"$TMP/copy" &
+    F_PID=$!
+    PIDS="$R_PID $F_PID"
+    wait "$R_PID"; RC=$?
+    wait "$F_PID"
+    PIDS=""
+    if [ "$RC" -ne 0 ] && [ "$RC" -ne 24 ]; then
+        log "rsync failed ($RC)"
         exit 1
     fi
-    # 3. the image ends where the card's last partition ends, as PiShrink expects
-    truncate -s "$END" "$RAW" || { log "truncate failed"; exit 1; }
-    echo "image $END $END"
+    echo "progress $TOTAL"
+    sync
+    umount "$MOUNTED" || { log "umount failed"; exit 1; }
+    MOUNTED=""
+    # 6. a read-only check of the new root file system
+    step "e2fsck of the image" e2fsck -fn "$LOOP"
+    release_image
 else
     copy_dd if="$SRCDEV" of="$RAW" bs=4M count="$END" iflag=count_bytes conv=noerror,sync,sparse
-fi
-
-# ---- shrink ----
-echo "phase shrink"
-"$PISHRINK" -s -v "$RAW" >&2 &
-PIDS=$!
-wait "$PIDS"; RC=$?
-PIDS=""
-if [ "$RC" -ne 0 ]; then
-    log "PiShrink failed ($RC)"
-    exit 1
+    # ---- shrink ----
+    echo "phase shrink"
+    step PiShrink "$PISHRINK" -s -v "$RAW"
 fi
 
 if [ "$COMPRESS" -eq 0 ]; then
@@ -339,13 +386,10 @@ dd if="$RAW" of="$TMP/data" bs=4M status=progress 2>"$TMP/xzerr" &
 DD_PID=$!
 progress_filter <"$TMP/xzerr" &
 F_PID=$!
-watch_size "$XZ_PID" "$PART" output &
-W_PID=$!
-PIDS="$XZ_PID $DD_PID $F_PID $W_PID"
+PIDS="$XZ_PID $DD_PID $F_PID"
 wait "$DD_PID"; RC_DD=$?
 wait "$XZ_PID"; RC_XZ=$?
 wait "$F_PID"
-wait "$W_PID"
 PIDS=""
 if [ "$RC_DD" -ne 0 ] || [ "$RC_XZ" -ne 0 ]; then
     log "xz failed (dd $RC_DD, xz $RC_XZ)"
