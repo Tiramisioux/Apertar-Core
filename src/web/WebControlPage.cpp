@@ -2537,6 +2537,10 @@ std::string_view webControlPageHtml()
       gap: 6px;
     }
 
+    .sd-backup-progress[hidden] {
+      display: none;
+    }
+
     .sd-backup-line {
       display: flex;
       justify-content: space-between;
@@ -7330,7 +7334,7 @@ std::string_view webControlPageHtml()
               <div class="settings-card-head wrap-head">
                 <div>
                   <h3 class="settings-card-title">SD Card Backup</h3>
-                  <p class="settings-card-copy">Saves a compressed image of the SD card (the system) on the recording drive: dd copies the card, PiShrink shrinks the image, xz compresses it.</p>
+                  <p class="settings-card-copy">Saves a compressed image of the SD card on the recording drive.</p>
                 </div>
               </div>
               <div class="sd-backup-body">
@@ -7350,6 +7354,7 @@ std::string_view webControlPageHtml()
                 <span class="subtle-note" id="sdBackupStatus"></span>
                 <div class="sd-backup-actions">
                   <button class="secondary-button" id="sdBackupDownloadButton" type="button" disabled>Download</button>
+                  <button class="danger-button" id="sdBackupRemoveButton" type="button" disabled>Remove</button>
                   <span class="subtle-note" id="sdBackupLatest">No image on the recording drive.</span>
                 </div>
               </div>
@@ -23351,7 +23356,7 @@ std::string_view webControlPageHtml()
       const card = document.getElementById("settingsSdBackupCard");
       if (!card || !snapshot)
         return;
-      const backup = snapshot.sd_backup || { state: "idle" };
+      const backup = (snapshot.system && snapshot.system.sd_backup) || { state: "idle" };
       const stateName = String(backup.state || "idle");
       const running = stateName === "copy" || stateName === "shrink" || stateName === "compress";
       const finished = stateName === "done";
@@ -23401,6 +23406,9 @@ std::string_view webControlPageHtml()
 
       const latest = backup.latest_image || null;
       downloadButton.disabled = !latest || running;
+      const removeButton = document.getElementById("sdBackupRemoveButton");
+      removeButton.disabled = !latest || running;
+      removeButton.dataset.image = latest ? String(latest.name) : "";
       setText("sdBackupLatest", latest
         ? "Latest image: " + latest.name + " (" + sdBackupGB(latest.size) + " GB)"
         : "No image on the recording drive.");
@@ -23408,7 +23416,7 @@ std::string_view webControlPageHtml()
 
     function initSdBackupCard() {
       document.getElementById("sdBackupStartButton").addEventListener("click", async () => {
-        if (!window.confirm("Back up the SD card to the recording drive? It takes about 20\u201340 minutes; recording waits until it finishes."))
+        if (!window.confirm("Back up the SD card to the recording drive? Recording waits until the backup finishes."))
           return;
         try {
           await sendCommand({ cmd: "start_sd_backup" });
@@ -23419,6 +23427,22 @@ std::string_view webControlPageHtml()
       document.getElementById("sdBackupDownloadButton").addEventListener("click", () => {
         // A plain navigation: the browser's download manager takes the multi-GB file.
         window.location.href = "/api/sd-backup/download";
+      });
+      document.getElementById("sdBackupRemoveButton").addEventListener("click", async (event) => {
+        const name = event.currentTarget.dataset.image;
+        if (!name || !window.confirm("Remove " + name + " from the recording drive?"))
+          return;
+        try {
+          const response = await fetch("/api/media/delete?kind=image&id=" + encodeURIComponent(name), { method: "POST" });
+          const payload = await response.json();
+          if (!payload.ok)
+            throw new Error(payload.error || "The SD image is still on the recording drive.");
+          showToast("Removed " + name + ".", false);
+        } catch (error) {
+          showToast(error.message, true);
+        } finally {
+          await fetchState(true, { forceImmediate: true });
+        }
       });
       document.getElementById("sdBackupCancelButton").addEventListener("click", async () => {
         try {
