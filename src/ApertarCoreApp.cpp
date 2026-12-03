@@ -6837,11 +6837,16 @@ bool isSafeMediaRelativeId(const std::string &id)
 // SD backup images in the media root: Apertar_SD_<digits and underscores>.img.xz, a plain file name.
 bool isSdBackupImageName(const std::string &name)
 {
-    static const std::string prefix = "Apertar_SD_", suffix = ".img.xz";
-    if (name.size() <= prefix.size() + suffix.size() || name.compare(0, prefix.size(), prefix) != 0 ||
-        name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+    // Apertar_SD_<digits and _>.img.xz, or .img (a backup without compression). A running backup writes .part names.
+    static const std::string prefix = "Apertar_SD_";
+    auto endsWith = [&](const std::string &suffix) {
+        return name.size() > prefix.size() + suffix.size() &&
+               name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    const size_t suffixSize = endsWith(".img.xz") ? 7 : (endsWith(".img") ? 4 : 0);
+    if (suffixSize == 0 || name.compare(0, prefix.size(), prefix) != 0)
         return false;
-    for (size_t i = prefix.size(); i < name.size() - suffix.size(); ++i) {
+    for (size_t i = prefix.size(); i < name.size() - suffixSize; ++i) {
         if (!std::isdigit(static_cast<unsigned char>(name[i])) && name[i] != '_')
             return false;
     }
@@ -7645,7 +7650,7 @@ WebServer::Response sdBackupImageResponse(const std::filesystem::path &filePath)
         response.body = errorReply(-1, "SD image not found.");
         return response;
     }
-    response.contentType = "application/x-xz";
+    response.contentType = filePath.extension() == ".xz" ? "application/x-xz" : "application/octet-stream";
     response.streaming = true;
     response.headers.push_back({"Content-Disposition",
                                 "attachment; filename=\"" + sanitizeDownloadFileName(filePath.filename().string()) + "\""});
@@ -12868,7 +12873,7 @@ std::string sdBackupErrorText(int code, const std::string &tail)
 }
 } // namespace
 
-bool ApertarCoreApp::startSdBackup(std::string *error)
+bool ApertarCoreApp::startSdBackup(bool compress, std::string *error)
 {
     static const char *const helper = "/usr/local/libexec/apertar-sd-backup";
     auto fail = [&](const std::string &message) {
@@ -12902,6 +12907,8 @@ bool ApertarCoreApp::startSdBackup(std::string *error)
         sdBackupDone_ = 0;
         sdBackupTotal_ = 0;
         sdBackupCopyDone_ = sdBackupCopyTotal_ = sdBackupCompressDone_ = sdBackupCompressTotal_ = 0;
+        sdBackupImageDone_ = sdBackupImageTotal_ = sdBackupOutputSize_ = 0;
+        sdBackupCompress_ = compress;
         sdBackupSize_ = 0;
         sdBackupPath_.clear();
         sdBackupError_.clear();
@@ -12931,7 +12938,12 @@ void ApertarCoreApp::runSdBackup()
 {
     static const char *const helper = "/usr/local/libexec/apertar-sd-backup";
     const std::string mountPoint = options_.mediaRoot;
-    std::cerr << "ApertarCore SD backup: start " << mountPoint << "\n";
+    bool compress = true;
+    {
+        std::lock_guard<std::mutex> lock(sdBackupMutex_);
+        compress = sdBackupCompress_;
+    }
+    std::cerr << "ApertarCore SD backup: start " << mountPoint << (compress ? "" : " (no compression)") << "\n";
 
     int outPipe[2] = {-1, -1};
     int errPipe[2] = {-1, -1};
@@ -12956,7 +12968,10 @@ void ApertarCoreApp::runSdBackup()
         ::close(outPipe[1]);
         ::close(errPipe[0]);
         ::close(errPipe[1]);
-        ::execl("/usr/bin/sudo", "sudo", "-n", helper, mountPoint.c_str(), static_cast<char *>(nullptr));
+        if (compress)
+            ::execl("/usr/bin/sudo", "sudo", "-n", helper, mountPoint.c_str(), static_cast<char *>(nullptr));
+        else
+            ::execl("/usr/bin/sudo", "sudo", "-n", helper, mountPoint.c_str(), "--no-compress", static_cast<char *>(nullptr));
         ::_exit(127);
     }
     ::close(outPipe[1]);
@@ -12984,6 +12999,7 @@ void ApertarCoreApp::runSdBackup()
         } else if (line == "phase shrink") {
             sdBackupState_ = "shrink";
             sdBackupCopyDone_ = sdBackupCopyTotal_;   // the copy is complete when the shrink starts
+            sdBackupImageDone_ = sdBackupImageTotal_;
             sdBackupDone_ = 0;
             sdBackupTotal_ = 0;
         } else if (std::sscanf(line.c_str(), "phase compress %llu", &a) == 1) {
@@ -12999,6 +13015,11 @@ void ApertarCoreApp::runSdBackup()
                 sdBackupCopyDone_ = a;
             else if (sdBackupState_ == "compress")
                 sdBackupCompressDone_ = a;
+        } else if (std::sscanf(line.c_str(), "image %llu %llu", &a, &b) == 2) {
+            sdBackupImageDone_ = a;
+            sdBackupImageTotal_ = b;
+        } else if (std::sscanf(line.c_str(), "output %llu", &a) == 1) {
+            sdBackupOutputSize_ = a;
         } else if (std::sscanf(line.c_str(), "done %1023s %llu", pathText, &b) == 2) {
             sawDone = true;
             donePath = pathText;
@@ -13129,6 +13150,10 @@ std::string ApertarCoreApp::sdBackupStateJson() const
         << ",\"copy_total\":" << sdBackupCopyTotal_
         << ",\"compress_done\":" << sdBackupCompressDone_
         << ",\"compress_total\":" << sdBackupCompressTotal_
+        << ",\"image_done\":" << sdBackupImageDone_
+        << ",\"image_total\":" << sdBackupImageTotal_
+        << ",\"output_size\":" << sdBackupOutputSize_
+        << ",\"compress\":" << (sdBackupCompress_ ? "true" : "false")
         << ",\"latest_image\":" << latestImage
         << ",\"error\":\"" << escapeJson(sdBackupError_) << "\"}";
     return out.str();
@@ -16873,8 +16898,11 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
             ",\"error\":\"" + escapeJson(mediaSpeedError_) + "\"");
     }
     if (command.name == "start_sd_backup") {
+        // compress: "true" (default) or "false" (keep the shrunk .img)
+        const auto compressText = command.string("compress");
+        const bool compress = !compressText || (*compressText != "false" && *compressText != "0");
         std::string errorMessage;
-        if (!startSdBackup(&errorMessage))
+        if (!startSdBackup(compress, &errorMessage))
             return errorReply(command.id, errorMessage);
         return okReply(command.id, "\"sd_backup_started\":true");
     }

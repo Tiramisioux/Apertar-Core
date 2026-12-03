@@ -1,8 +1,9 @@
 #!/bin/sh
-# apertar-sd-backup <mountpoint>
+# apertar-sd-backup <mountpoint> [--no-compress]
 #
 # Root helper that makes a compressed image of the SD card (the system disk) on the recording drive, the way
-# CineMate does: copy the card, shrink the image with PiShrink, compress it with xz.
+# CineMate does: copy the card, shrink the image with PiShrink, compress it with xz (--no-compress: keep the
+# shrunk .img).
 #
 # The copy reads what is in use. With an ext4 root as the card's last partition (Raspberry Pi OS), dd copies
 # everything before the root partition (partition table, boot partition) and e2image -ra copies the root
@@ -11,19 +12,22 @@
 # (as `sudo -n /usr/local/libexec/apertar-sd-backup /media/RAW`) when the Settings button "Back up SD card" is
 # pressed; Core ends it with SIGTERM (sudo relays the signal to this script) when the backup is cancelled.
 #
-# The sudoers rule pins only this path, so the argument is validated here: exactly one, under /media/, a real
-# mount point. The source disk is never an argument: it is the whole disk behind /, found here.
+# The sudoers rule pins only this path, so the arguments are validated here: a mount point under /media/, then
+# optionally --no-compress. The source disk is never an argument: it is the whole disk behind /, found here.
 #
-# Result: <mountpoint>/Apertar_SD_<YYYYmmdd_HHMMSS>.img.xz (the raw .img exists while the backup runs).
+# Result: <mountpoint>/Apertar_SD_<YYYYmmdd_HHMMSS>.img.xz, or .img with --no-compress. While the backup runs the
+# image is <name>.img.part (and <name>.img.xz.part), so a .img or .img.xz on the drive is always a finished one.
 #
 # Exit codes: 0 done, 1 failed, 2 bad argument or destination on the SD card, 5 tool missing,
 #             6 not enough free space, 7 cancelled.
 # Stdout, one line per event (Core reads it line by line):
-#   phase copy <total_bytes>
+#   phase copy <total_bytes>              (bytes read from the card; sent again once e2image knows its count)
 #   progress <bytes_done>                 (about once a second)
+#   image <image_bytes> <image_total>     (e2image mode: length of the image file on the drive)
 #   phase shrink
 #   phase compress <total_bytes_of_shrunk_image>
 #   progress <bytes_done>
+#   output <xz_bytes>                     (size of the .xz file so far)
 #   done <final_path> <final_size_bytes>
 # Messages for people go to stderr.
 set -u
@@ -34,10 +38,12 @@ PISHRINK=/usr/local/bin/pishrink.sh
 
 log() { echo "apertar-sd-backup: $*" >&2; }
 
-if [ $# -ne 1 ]; then
-    log "usage: apertar-sd-backup <mountpoint>"
-    exit 2
-fi
+COMPRESS=1
+case "$#:${2-}" in
+    1:) ;;
+    2:--no-compress) COMPRESS=0 ;;
+    *) log "usage: apertar-sd-backup <mountpoint> [--no-compress]"; exit 2 ;;
+esac
 MNT=$1
 
 case "$MNT" in
@@ -175,8 +181,9 @@ if [ "$FREE" -lt "$NEED" ]; then
 fi
 
 TS=$(date +%Y%m%d_%H%M%S)
-RAW="$MNT/Apertar_SD_$TS.img"
-FINAL="$RAW.xz"
+IMG="$MNT/Apertar_SD_$TS.img"
+RAW="$IMG.part"
+FINAL="$IMG.xz"
 PART="$FINAL.part"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/apertar-sd-backup.XXXXXX") || { log "mktemp failed"; exit 1; }
 PIDS=""
@@ -247,6 +254,15 @@ e2image_filter() {
     done
 }
 
+# watch_size <pid> <file> <event> [total]: once a second while <pid> runs, "<event> <file size> [total]".
+watch_size() {
+    while kill -0 "$1" 2>/dev/null; do
+        _size=$(stat -c %s "$2" 2>/dev/null || echo 0)
+        if [ $# -ge 4 ]; then echo "$3 $_size $4"; else echo "$3 $_size"; fi
+        sleep 1
+    done
+}
+
 sync
 
 # dd with its progress turned into "progress N" lines; the arguments go to dd.
@@ -276,9 +292,12 @@ if [ "$MODE" = e2image ]; then
     E2_PID=$!
     e2image_filter <"$TMP/copy" &
     F_PID=$!
-    PIDS="$E2_PID $F_PID"
+    watch_size "$E2_PID" "$RAW" image "$END" &
+    W_PID=$!
+    PIDS="$E2_PID $F_PID $W_PID"
     wait "$E2_PID"; RC=$?
     wait "$F_PID"
+    wait "$W_PID"
     PIDS=""
     if [ "$RC" -ne 0 ]; then
         log "e2image failed ($RC) copying /dev/$ROOT_PART"
@@ -286,6 +305,7 @@ if [ "$MODE" = e2image ]; then
     fi
     # 3. the image ends where the card's last partition ends, as PiShrink expects
     truncate -s "$END" "$RAW" || { log "truncate failed"; exit 1; }
+    echo "image $END $END"
 else
     copy_dd if="$SRCDEV" of="$RAW" bs=4M count="$END" iflag=count_bytes conv=noerror,sync,sparse
 fi
@@ -301,6 +321,14 @@ if [ "$RC" -ne 0 ]; then
     exit 1
 fi
 
+if [ "$COMPRESS" -eq 0 ]; then
+    mv "$RAW" "$IMG" || { log "could not move $RAW"; exit 1; }
+    SIZE=$(wc -c <"$IMG" | tr -d ' ')
+    sync
+    echo "done $IMG $SIZE"
+    exit 0
+fi
+
 # ---- compress ----
 SHRUNK=$(wc -c <"$RAW" | tr -d ' ')
 echo "phase compress $SHRUNK"
@@ -311,10 +339,13 @@ dd if="$RAW" of="$TMP/data" bs=4M status=progress 2>"$TMP/xzerr" &
 DD_PID=$!
 progress_filter <"$TMP/xzerr" &
 F_PID=$!
-PIDS="$XZ_PID $DD_PID $F_PID"
+watch_size "$XZ_PID" "$PART" output &
+W_PID=$!
+PIDS="$XZ_PID $DD_PID $F_PID $W_PID"
 wait "$DD_PID"; RC_DD=$?
 wait "$XZ_PID"; RC_XZ=$?
 wait "$F_PID"
+wait "$W_PID"
 PIDS=""
 if [ "$RC_DD" -ne 0 ] || [ "$RC_XZ" -ne 0 ]; then
     log "xz failed (dd $RC_DD, xz $RC_XZ)"
