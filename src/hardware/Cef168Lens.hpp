@@ -112,6 +112,7 @@ struct Settings {
     double iris = 0.0;              // the working lens's last commanded f-number; 0 = none
     std::string serialDevice;       // [lens] serial_device: the board's UART, e.g. /dev/ttyAMA0; empty = off
     bool uiFocusDistance = false;   // [lens] ui_focus_distance: the touch UI shows the focus distance
+    bool autoOverlay = true;        // [lens] auto_overlay: Core adds cef168 to the imx477 line in config.txt at start
     // The aperture range the lens reports over serial at its current zoom (widest, narrowest). When there is one it is the range
     // the controls clamp to; the operator-entered apertureMin/apertureMax (the library) stay what get_lens shows to edit.
     std::optional<std::pair<double, double>> liveAperture;

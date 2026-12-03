@@ -24252,6 +24252,12 @@ std::string_view webControlPageHtml()
         lensSetText("lensSerialValue", serialText);
       }
       const hint = document.getElementById("lensAdapterHint");
+      if (hint.dataset.install === undefined)
+        hint.dataset.install = hint.innerHTML;
+      if (lens.boot_note)
+        hint.textContent = lens.boot_note;
+      else
+        hint.innerHTML = hint.dataset.install;
       hint.hidden = lens.present === true;
       if (!lens.present && lens.error) {
         message.hidden = false;

@@ -1242,6 +1242,39 @@ inline bool displayDiffers(const State &a, const State &b)
     return a.display != b.display || x != y;
 }
 
+// ---- the Pinefeat CEF168 lens node (imx477 driver 0.0.3) ---------------------------------------------------------
+
+// Each active imx477 line in a section this board reads gets the overlay parameter cef168 (the driver's lens node,
+// lens-focus on the sensor). A line that has it stays as it is; commented lines and the fenced fan block stay too.
+struct LensNodeEdit {
+    std::string text;
+    std::vector<size_t> lines;   // 1-based lines that gained the parameter; empty = the text is unchanged
+};
+
+inline LensNodeEdit withCef168(const std::string &text, const Board &board)
+{
+    const Document doc = parseDocument(text, board);
+    LensNodeEdit edit;
+    for (size_t i = 0; i < doc.lines.size(); ++i) {
+        const Line &line = doc.lines[i];
+        std::string raw = line.raw;
+        if (line.applies && !line.comment && !line.fenced) {
+            auto overlay = overlayOf(line);
+            if (overlay && lower(overlay->name) == "imx477" && !hasParam(*overlay, "cef168")) {
+                overlay->params.push_back("cef168");
+                raw = detail::withValue(raw, overlayText(*overlay));
+                edit.lines.push_back(i + 1);
+            }
+        }
+        edit.text += raw;
+        if (i + 1 < doc.lines.size() || doc.finalNewline)
+            edit.text += '\n';
+    }
+    if (edit.lines.empty())
+        edit.text = text;
+    return edit;
+}
+
 // ---- JSON for the page --------------------------------------------------------------------------
 
 inline std::string jsonString(std::string_view text)

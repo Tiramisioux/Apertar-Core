@@ -243,6 +243,8 @@ private:
     HardwareScriptRunner hardwareScriptRunner_;
     hardware::cef168::Cef168Lens lens_;   // Pinefeat CEF168 lens controller, if its driver is loaded
     std::string lensBody();
+    void ensureLensNode();                // at start: cef168 on the imx477 line in config.txt, see the .cpp
+    std::string lensBootNote_;            // what ensureLensNode did, for the WebUI (set once, before the threads)
     std::string handleSetLens(const ControlCommand &command);
     RecordingIndicatorOutput recordingIndicatorOutput_;
     TriggerOutput triggerOutput_;

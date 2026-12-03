@@ -23,6 +23,7 @@
 #include "hardware/HardwareConfigStore.hpp"
 #include "hardware/ButtonActionList.hpp"
 #include "hardware/BootConfigText.hpp"
+#include <sys/utsname.h>
 #include "hardware/Mpu6050RecordingSession.hpp"
 #include "web/WebControlPage.hpp"
 #include "util/SettingsFile.hpp"
@@ -5227,6 +5228,9 @@ pcie_controller=1000110000.pcie
 # serial_device=/dev/ttyAMA0
 # The touch UI shows the focus distance on the camera screen: true or false.
 # ui_focus_distance=false
+# With the imx477 driver 0.0.3 installed, Core adds ,cef168 to the imx477 line in /boot/firmware/config.txt at start
+# (the lens driver loads from the next reboot): true or false.
+# auto_overlay=true
 
 [display]
 # Resolutions: 720x720(Default), 640x480, 800x480, 1280x720, 1024x600, 1920x1080
@@ -8882,6 +8886,7 @@ bool ApertarCoreApp::start()
     if (!secondaryRole()) {   // the controls worker restarts the drivers a controls change touches: none on the secondary
         controlsWorkerRunning_ = true;
         controlsThread_ = std::thread(&ApertarCoreApp::runControlsWorker, this);
+        ensureLensNode();
         // The lens quick tick (250 ms): the focus distance and the serial values follow the lens, not during a take.
         lens_.start([this] { return !recordingGateActive(); }, [this] { publishEvent("{\"event\":\"lens\"}"); });
     }
@@ -10997,7 +11002,52 @@ double analogMappedValue(const GroveAnalogInput::AnalogEvent &event,
 
 std::string ApertarCoreApp::lensBody()
 {
-    return "\"lens\":{" + hardware::cef168::statusJson(lens_.read(true), toString(camera_.settings().autofocusMode)) + "}";
+    return "\"lens\":{" + hardware::cef168::statusJson(lens_.read(true), toString(camera_.settings().autofocusMode)) +
+           ",\"boot_note\":" + (lensBootNote_.empty() ? std::string("null") : bootconf::jsonString(lensBootNote_)) + "}";
+}
+
+// The Pinefeat lens node. With the imx477 driver 0.0.3 installed (cef168.ko for the running kernel, and an imx477 overlay
+// that has the cef168 parameter), each active imx477 line in config.txt gets ,cef168 at start; it takes effect at the next
+// reboot. The cef168 driver registers its subdevice without talking to the board, so the sensor starts with or without an
+// adapter on the bus. [lens] auto_overlay=false leaves config.txt as it is.
+void ApertarCoreApp::ensureLensNode()
+{
+    if (!hardware::cef168::loadStepSettings().autoOverlay)
+        return;
+    struct utsname host {};
+    if (::uname(&host) != 0)
+        return;
+    bool driver = false;
+    std::error_code ec;
+    const std::filesystem::path updates = std::filesystem::path("/lib/modules") / host.release / "updates";
+    for (std::filesystem::recursive_directory_iterator it(updates, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().filename().string().rfind("cef168.ko", 0) == 0) {
+            driver = true;
+            break;
+        }
+    }
+    const std::filesystem::path path = bootConfigPath();
+    if (!driver || readTextFileRaw(path.parent_path() / "overlays" / "imx477.dtbo").find("pinefeat,cef168") == std::string::npos)
+        return;
+    const std::string text = readTextFileRaw(path);
+    if (text.empty())
+        return;
+    const bootconf::LensNodeEdit edit = bootconf::withCef168(text, bootConfigFacts().board);
+    if (edit.lines.empty())
+        return;
+    std::string where = edit.lines.size() == 1 ? "line " : "lines ";
+    for (size_t i = 0; i < edit.lines.size(); ++i)
+        where += (i ? ", " : "") + std::to_string(edit.lines[i]);
+    std::string error;
+    std::string how;
+    if (writeBootConfigText(edit.text, &error, &how)) {
+        std::cerr << "ApertarCore lens: added cef168 to the imx477 overlay in " << path.string() << " (" << where << ", via "
+                  << how << "); takes effect at the next reboot\n";
+        lensBootNote_ = "config.txt " + where + " now loads the lens driver (cef168). Reboot to use the adapter.";
+    } else {
+        std::cerr << "ApertarCore lens: could not add cef168 to " << path.string() << ": " << error << "\n";
+        lensBootNote_ = "Add ,cef168 to the imx477 overlay in config.txt (" + where + ") and reboot. " + error;
+    }
 }
 
 // set_lens: the lens library and the settings first, then at most one move of the lens, then the lens as get_lens shows it.

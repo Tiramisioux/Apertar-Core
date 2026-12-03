@@ -345,13 +345,15 @@ git clone -b apertar https://github.com/Tiramisioux/imx477-v4l2-driver.git ~/dri
 cd ~/drivers/imx477-v4l2-driver && ./setup.sh    # asks for sudo; removes 0.0.1/0.0.2, installs 0.0.3 and the overlay
 ```
 
-Then the sensor line in `/boot/firmware/config.txt` gets the parameter (add `,cam0` when the camera is on cam0), and reboot:
+Then the sensor line in `/boot/firmware/config.txt` needs the parameter:
 
 ```text
-dtoverlay=imx477,cef168
+dtoverlay=imx477,cam0,link-frequency=891000000,cef168
 ```
 
-**Only add `cef168` once 0.0.3 is installed.** A lens node without `cef168.ko` keeps the sensor waiting for its lens driver, and the camera never appears. To undo, remove `,cef168` and reboot. The Boot Config card keeps the parameter when it edits the line.
+Core adds it at start: when `cef168.ko` is installed for the running kernel and the IMX477 overlay has the `cef168` parameter, each active `imx477` line in a section this board reads gets `,cef168`, through the Boot Config helper (`config.txt.apertar.bak` keeps the previous file). The Lens adapter card then says which line changed; reboot once. The `cef168` driver registers its subdevice without talking to the board, so the camera starts with or without an adapter mounted. To keep `config.txt` as it is, set `auto_overlay=false` under `[lens]` in `apertar-hardware.conf`. By hand: add `,cef168` to the line and reboot.
+
+**Add `cef168` only with 0.0.3 installed.** A lens node without `cef168.ko` keeps the sensor waiting for its lens driver, and the camera stays absent. To undo, set `auto_overlay=false`, remove `,cef168` and reboot. The Boot Config card keeps the parameter when it edits the line.
 
 Check after the reboot: `ls /sys/bus/i2c/devices/` lists `0-000d` (cam1; `10-000d` on cam0), and `get_lens` reports `"present":true` with the mounted lens's `lens_id`.
 

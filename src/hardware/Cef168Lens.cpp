@@ -684,6 +684,10 @@ Settings loadStepSettings()
         const std::string value = hwconf::trim(*text);
         settings.uiFocusDistance = value == "true" || value == "1" || value == "on" || value == "yes";
     }
+    if (const auto text = hwconf::effectiveValue(doc, "lens", "auto_overlay")) {
+        const std::string value = hwconf::trim(*text);
+        settings.autoOverlay = !(value == "false" || value == "0" || value == "off" || value == "no");
+    }
     return settings;
 }
 

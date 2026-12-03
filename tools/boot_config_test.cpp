@@ -521,6 +521,22 @@ int main()
         check(revisionOf(kApertar) == revisionOf(kApertar) && revisionOf(kApertar) != revisionOf(kApertar + "\n"), "revision follows the bytes");
     }
 
+    // ---- the cef168 lens node ----
+    {
+        const std::string text = "[pi4]\ndtoverlay=imx477\n[pi5]\n#dtoverlay=imx477,cam0\n"
+                                 "dtoverlay=imx477,cam0,link-frequency=891000000 # main\n[all]\ndtoverlay=vc4-kms-v3d\n";
+        const LensNodeEdit e = withCef168(text, board5);
+        check(e.lines.size() == 1 && e.lines[0] == 5, "cef168: the active Pi 5 imx477 line, line 5");
+        check(e.text.find("dtoverlay=imx477,cam0,link-frequency=891000000,cef168 # main\n") != std::string::npos,
+              "cef168: appended, the comment kept");
+        check(e.text.find("[pi4]\ndtoverlay=imx477\n") != std::string::npos && e.text.find("#dtoverlay=imx477,cam0\n") != std::string::npos,
+              "cef168: the [pi4] line and the commented line stay");
+        const LensNodeEdit again = withCef168(e.text, board5);
+        check(again.lines.empty() && again.text == e.text, "cef168: a second pass changes nothing");
+        check(withCef168("dtoverlay=imx477", board5).text == "dtoverlay=imx477,cef168", "cef168: no final newline stays so");
+        check(withCef168(kApertar, board5).lines.empty(), "cef168: an imx585 file is left as it is");
+    }
+
     std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "PASSED", g_failed);
     return g_failed ? 1 : 0;
 }
