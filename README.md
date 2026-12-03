@@ -264,10 +264,10 @@ If your image uses a custom libcamera build, use its matching headers and librar
 
 ### System tools
 
-The SD card backup in the WebUI copies the card with `dd`, shrinks the image with [PiShrink](https://github.com/Drewsif/PiShrink) and compresses it with `xz`, the same way CineMate makes its card images. PiShrink is one shell script; install it once:
+The SD card backup in the WebUI makes the image with `dd`, `sfdisk`, `mkfs.ext4` and `rsync` and compresses it with `xz` (see [Back up the SD card](#back-up-the-sd-card)); on a card with another layout it copies with `dd` and shrinks the image with [PiShrink](https://github.com/Drewsif/PiShrink), the way CineMate makes its card images. PiShrink is one shell script; install it once:
 
 ```bash
-sudo apt install xz-utils parted e2fsprogs
+sudo apt install xz-utils parted e2fsprogs rsync
 wget -O /tmp/pishrink.sh https://raw.githubusercontent.com/Drewsif/PiShrink/master/pishrink.sh
 sudo install -m 0755 -o root -g root /tmp/pishrink.sh /usr/local/bin/pishrink.sh
 # proof: prints the PiShrink usage text
