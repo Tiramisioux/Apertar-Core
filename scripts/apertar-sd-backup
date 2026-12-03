@@ -206,28 +206,45 @@ on_signal() {
 trap on_signal TERM INT HUP
 trap cleanup EXIT
 
+# tr into a pipe holds its output back in 4 KiB blocks; stdbuf -oL makes it pass each line on at once.
+# (awk is no help here: mawk also reads its input in blocks.) The read loops below read byte by byte.
+LINEBUF=""
+command -v stdbuf >/dev/null 2>&1 && LINEBUF="stdbuf -oL"
+
 # dd's status=progress text (carriage-return separated, on stderr) -> "progress N" lines; other text to stderr.
-# awk with fflush: a pipe would otherwise hold the lines back in 4 KiB blocks.
 progress_filter() {
-    awk -v RS='[\r\n]+' '
-        /^[0-9]+ bytes/ { print "progress " $1; fflush(); next }
-        / records / { next }
-        NF { print > "/dev/stderr"; fflush("/dev/stderr") }'
+    $LINEBUF tr '\r' '\n' | while IFS= read -r _line || [ -n "$_line" ]; do
+        case $_line in
+            [0-9]*" bytes"*) printf 'progress %s\n' "${_line%% *}" ;;
+            ""|*" records "*) ;;
+            *) printf '%s\n' "$_line" >&2 ;;
+        esac
+    done
 }
 
 # e2image -p text on stderr ("Copying N / M blocks (P%)", backspace and CR separated) -> one "phase copy" line
 # with the exact total once M is known, then "progress" lines: bytes read so far (boot area + N blocks).
 e2image_filter() {
-    awk -v start="$ROOT_START" -v bs="$BS" -v RS='[\b\r\n]+' '
-        / \/ [0-9]+ blocks/ {
-            for (i = 2; i < NF; i++)
-                if ($i == "/") { n = $(i - 1); m = $(i + 1) }
-            if (!sent) { printf "phase copy %.0f\n", start + m * bs; sent = 1 }
-            printf "progress %.0f\n", start + n * bs
-            fflush()
-            next
-        }
-        NF { print > "/dev/stderr"; fflush("/dev/stderr") }'
+    _sent=""
+    $LINEBUF tr '\b\r' '\n\n' | while IFS= read -r _line || [ -n "$_line" ]; do
+        case $_line in
+            *" / "*" blocks"*)
+                _n=${_line%% / *}
+                _n=${_n##* }
+                _m=${_line#* / }
+                _m=${_m%% *}
+                case "$_n$_m" in
+                    ""|*[!0-9]*) continue ;;
+                esac
+                if [ -z "$_sent" ]; then
+                    printf 'phase copy %s\n' $((ROOT_START + _m * BS))
+                    _sent=1
+                fi
+                printf 'progress %s\n' $((ROOT_START + _n * BS)) ;;
+            "") ;;
+            *) printf '%s\n' "$_line" >&2 ;;
+        esac
+    done
 }
 
 sync
