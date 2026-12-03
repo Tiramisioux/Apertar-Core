@@ -2,7 +2,12 @@
 # apertar-sd-backup <mountpoint>
 #
 # Root helper that makes a compressed image of the SD card (the system disk) on the recording drive, the way
-# CineMate does: dd the whole card, shrink the image with PiShrink, compress it with xz. Called by apertar-core
+# CineMate does: copy the card, shrink the image with PiShrink, compress it with xz.
+#
+# The copy reads what is in use. With an ext4 root as the card's last partition (Raspberry Pi OS), dd copies
+# everything before the root partition (partition table, boot partition) and e2image -ra copies the root
+# file system's allocated blocks to their offset in the image; the free space stays a hole in the sparse image.
+# Other layouts: dd up to the end of the last partition. Called by apertar-core
 # (as `sudo -n /usr/local/libexec/apertar-sd-backup /media/RAW`) when the Settings button "Back up SD card" is
 # pressed; Core ends it with SIGTERM (sudo relays the signal to this script) when the backup is cancelled.
 #
@@ -22,6 +27,8 @@
 #   done <final_path> <final_size_bytes>
 # Messages for people go to stderr.
 set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
 
 PISHRINK=/usr/local/bin/pishrink.sh
 
@@ -111,18 +118,58 @@ if ! command -v xz >/dev/null 2>&1; then
     exit 5
 fi
 
-TOTAL=$(blockdev --getsize64 "$SRCDEV" 2>/dev/null || echo 0)
-case "$TOTAL" in
+CARD=$(blockdev --getsize64 "$SRCDEV" 2>/dev/null || echo 0)
+case "$CARD" in
     ""|0|*[!0-9]*) log "$SRCDEV: size not readable"; exit 1 ;;
 esac
+
+# Partition layout from sysfs (start and size in 512-byte sectors). END: where the last partition ends.
+ROOT_PART=$(basename "$(readlink -f "$ROOT_SRC")")
+END=0
+ROOT_START=0
+ROOT_END=0
+for _p in /sys/class/block/"$DISK"/"$DISK"*; do
+    [ -r "$_p/start" ] && [ -r "$_p/size" ] || continue
+    _s=$(cat "$_p/start")
+    _n=$(cat "$_p/size")
+    _e=$(( (_s + _n) * 512 ))
+    [ "$_e" -gt "$END" ] && END=$_e
+    if [ "$(basename "$_p")" = "$ROOT_PART" ]; then
+        ROOT_START=$((_s * 512))
+        ROOT_END=$_e
+    fi
+done
+if [ "$END" -le 0 ] || [ "$END" -gt "$CARD" ]; then
+    END=$CARD
+fi
+
+# Copy mode: e2image when the root is ext4, on this card, and its last partition; dd up to END otherwise.
+MODE=dd
+USED_K=""
+if [ "$(findmnt -n -o FSTYPE / 2>/dev/null)" = ext4 ] && [ "$ROOT_START" -gt 0 ] && [ "$ROOT_END" -eq "$END" ] &&
+   [ -b "/dev/$ROOT_PART" ] && command -v e2image >/dev/null 2>&1 && command -v truncate >/dev/null 2>&1; then
+    USED_K=$(df -P -k / 2>/dev/null | awk 'NR==2 {print $3}')
+    case "$USED_K" in
+        ""|*[!0-9]*) ;;
+        *) MODE=e2image ;;
+    esac
+fi
+if [ "$MODE" = e2image ]; then
+    TOTAL=$((ROOT_START + USED_K * 1024))   # an estimate: e2image also copies file system metadata
+    NEED=$((2 * TOTAL + 1073741824))        # PiShrink moves blocks inside the sparse image
+else
+    TOTAL=$END
+    NEED=$((TOTAL + 1073741824))
+fi
+log "copy mode $MODE: about $TOTAL bytes from $SRCDEV (card $CARD bytes, partitions end at $END)"
+
 FREE_K=$(df -P -k "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
 case "$FREE_K" in
     ""|*[!0-9]*) log "$MNT: free space not readable"; exit 1 ;;
 esac
 FREE=$((FREE_K * 1024))
-NEED=$((TOTAL + 1073741824))
 if [ "$FREE" -lt "$NEED" ]; then
-    log "$MNT needs $NEED bytes free (card $TOTAL bytes + 1 GiB); $FREE bytes are free"
+    log "$MNT needs $NEED bytes free; $FREE bytes are free"
     exit 6
 fi
 
@@ -171,20 +218,53 @@ progress_filter() {
 
 sync
 
+# dd with its progress turned into "progress N" lines; the arguments go to dd.
+copy_dd() {
+    dd "$@" status=progress 2>"$TMP/copy" &
+    DD_PID=$!
+    progress_filter <"$TMP/copy" &
+    F_PID=$!
+    PIDS="$DD_PID $F_PID"
+    wait "$DD_PID"; RC=$?
+    wait "$F_PID"
+    PIDS=""
+    if [ "$RC" -ne 0 ]; then
+        log "dd failed ($RC) copying $SRCDEV"
+        exit 1
+    fi
+}
+
 # ---- copy ----
 echo "phase copy $TOTAL"
 mkfifo "$TMP/copy" || { log "mkfifo failed"; exit 1; }
-dd if="$SRCDEV" of="$RAW" bs=4M conv=noerror,sync,sparse status=progress 2>"$TMP/copy" &
-DD_PID=$!
-progress_filter <"$TMP/copy" &
-F_PID=$!
-PIDS="$DD_PID $F_PID"
-wait "$DD_PID"; RC=$?
-wait "$F_PID"
-PIDS=""
-if [ "$RC" -ne 0 ]; then
-    log "dd failed ($RC) copying $SRCDEV"
-    exit 1
+if [ "$MODE" = e2image ]; then
+    # 1. partition table and the partitions before the root file system
+    copy_dd if="$SRCDEV" of="$RAW" bs=4M count="$ROOT_START" iflag=count_bytes conv=noerror,sync
+    # 2. the root file system's allocated blocks, at the root partition's offset in the image
+    e2image -ra -f -O "$ROOT_START" "/dev/$ROOT_PART" "$RAW" >&2 &
+    E2_PID=$!
+    # progress: the bytes the image holds on disk (its holes are the free space)
+    (
+        while kill -0 "$E2_PID" 2>/dev/null; do
+            set -- $(stat -c '%b %B' "$RAW" 2>/dev/null || echo 0 0)
+            echo "progress $(($1 * $2))"
+            sleep 1
+        done
+    ) &
+    P_PID=$!
+    PIDS="$E2_PID $P_PID"
+    wait "$E2_PID"; RC=$?
+    wait "$P_PID"
+    PIDS=""
+    if [ "$RC" -ne 0 ]; then
+        log "e2image failed ($RC) copying /dev/$ROOT_PART"
+        exit 1
+    fi
+    # 3. the image ends where the card's last partition ends, as PiShrink expects
+    truncate -s "$END" "$RAW" || { log "truncate failed"; exit 1; }
+    echo "progress $TOTAL"
+else
+    copy_dd if="$SRCDEV" of="$RAW" bs=4M count="$END" iflag=count_bytes conv=noerror,sync,sparse
 fi
 
 # ---- shrink ----
