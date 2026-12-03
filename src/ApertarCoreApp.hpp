@@ -403,9 +403,6 @@ private:
     uint64_t sdBackupCopyTotal_ = 0;
     uint64_t sdBackupCompressDone_ = 0;
     uint64_t sdBackupCompressTotal_ = 0;
-    uint64_t sdBackupImageDone_ = 0;                // e2image copy: length of the image file on the drive
-    uint64_t sdBackupImageTotal_ = 0;
-    uint64_t sdBackupOutputSize_ = 0;               // compress: size of the .xz file so far
     bool sdBackupCompress_ = true;                  // false: the shrunk .img is kept (--no-compress)
     mutable std::mutex sdBackupLatestMutex_;        // the newest-image cache (get_state)
     mutable std::string sdBackupLatestJson_ = "null";

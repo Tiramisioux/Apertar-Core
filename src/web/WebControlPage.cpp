@@ -2551,9 +2551,7 @@ std::string_view webControlPageHtml()
       margin: 0;
     }
 
-    .sd-backup-progress[hidden],
-    .sd-backup-line[hidden],
-    .sd-backup-body .progress-track[hidden] {
+    .sd-backup-progress[hidden] {
       display: none;
     }
 
@@ -7360,14 +7358,8 @@ std::string_view webControlPageHtml()
                   <button class="secondary-button" id="sdBackupCancelButton" type="button" hidden>Cancel</button>
                 </div>
                 <div class="sd-backup-progress" id="sdBackupProgress" hidden>
-                  <div class="sd-backup-line"><span id="sdBackupCopyLabel">Read from the SD card</span></div>
-                  <div class="progress-track"><div class="progress-fill" id="sdBackupCopyBar"></div></div>
-                  <div class="sd-backup-line" id="sdBackupImageRow" hidden><span id="sdBackupImageLabel">Image on the recording drive</span></div>
-                  <div class="progress-track" id="sdBackupImageTrack" hidden><div class="progress-fill" id="sdBackupImageBar"></div></div>
-                  <div class="sd-backup-line"><span id="sdBackupShrinkLine" class="subtle-note"></span></div>
-                  <div class="sd-backup-line" id="sdBackupCompressRow"><span id="sdBackupCompressLabel">Compress</span></div>
-                  <div class="progress-track" id="sdBackupCompressTrack"><div class="progress-fill" id="sdBackupCompressBar"></div></div>
-                  <div class="sd-backup-line"><span id="sdBackupElapsed" class="subtle-note"></span><span id="sdBackupCompressEta" class="subtle-note"></span></div>
+                  <div class="sd-backup-line"><span id="sdBackupStepLabel">Copying the SD card</span></div>
+                  <div class="progress-track"><div class="progress-fill" id="sdBackupBar"></div></div>
                 </div>
                 <span class="subtle-note" id="sdBackupStatus"></span>
                 <div class="sd-backup-actions">
@@ -23378,13 +23370,13 @@ std::string_view webControlPageHtml()
       const sample = sdBackupCompressSample;
       if (!sample || sample.started !== backup.started_ms || done < sample.done) {
         sdBackupCompressSample = { started: backup.started_ms, t: now, done };
-        return "Measuring the time left";
+        return null;
       }
       const seconds = (now - sample.t) / 1000;
       const bytes = done - sample.done;
       if (seconds < 10 || bytes <= 0)
-        return "Measuring the time left";
-      return "About " + sdBackupDuration((total - done) / (bytes / seconds) * 1000) + " left";
+        return null;
+      return "about " + sdBackupDuration((total - done) / (bytes / seconds) * 1000) + " left";
     }
 
     function renderSdBackupCard(snapshot) {
@@ -23402,38 +23394,29 @@ std::string_view webControlPageHtml()
       cancelButton.hidden = !running;
       startButton.disabled = running;
       document.getElementById("sdBackupCompressInput").disabled = running;
-      const compressing = backup.compress !== false;
-      document.getElementById("sdBackupCompressRow").hidden = !compressing;
-      document.getElementById("sdBackupCompressTrack").hidden = !compressing;
 
-      // Copy bar: full once the copy phase is over. Compress bar: empty before, full after.
-      const copyTotal = Number(backup.copy_total || 0);
-      const copyDone = stateName === "copy" ? Number(backup.copy_done || 0) : copyTotal;
-      const compressTotal = Number(backup.compress_total || 0);
-      const compressDone = stateName === "compress" ? Number(backup.compress_done || 0) : 0;
-      const copyFraction = stateName === "copy" ? sdBackupFraction(copyDone, copyTotal) : 1;
-      const compressFraction = stateName === "compress" ? sdBackupFraction(compressDone, compressTotal) : 0;
-      // Image line (e2image copy only): the image file grows past the read bytes where the card is free space.
-      const imageTotal = Number(backup.image_total || 0);
-      const imageDone = stateName === "copy" ? Number(backup.image_done || 0) : imageTotal;
-      document.getElementById("sdBackupImageRow").hidden = imageTotal <= 0;
-      document.getElementById("sdBackupImageTrack").hidden = imageTotal <= 0;
-      document.getElementById("sdBackupImageBar").style.width = (sdBackupFraction(imageDone, imageTotal) * 100).toFixed(1) + "%";
-      setText("sdBackupImageLabel", "Image on the recording drive \u00b7 " + sdBackupGB(imageDone) + " of " + sdBackupGB(imageTotal) + " GB");
-      const outputSize = Number(backup.output_size || 0);
-      if (stateName === "compress")
-        setText("sdBackupCompressEta", sdBackupCompressEta(backup, compressDone, compressTotal));
-      else {
-        sdBackupCompressSample = null;
-        setText("sdBackupCompressEta", "");
+      // One bar and one number for the step that runs: copy (percent), shrink (sliding bar, dd copy only),
+      // compress (time left from the rate this page measures; the percentage for the first 10 s).
+      const bar = document.getElementById("sdBackupBar");
+      let label = "";
+      let fraction = 0;
+      let sliding = false;
+      if (stateName === "copy") {
+        fraction = sdBackupFraction(backup.copy_done, backup.copy_total);
+        label = "Copying the SD card \u00b7 " + Math.floor(fraction * 100) + " %";
+      } else if (stateName === "shrink") {
+        sliding = true;
+        label = "Shrinking the image";
+      } else if (stateName === "compress") {
+        fraction = sdBackupFraction(backup.compress_done, backup.compress_total);
+        const eta = sdBackupCompressEta(backup, Number(backup.compress_done || 0), Number(backup.compress_total || 0));
+        label = "Compressing \u00b7 " + (eta || Math.floor(fraction * 100) + " %");
       }
-      document.getElementById("sdBackupCopyBar").style.width = (copyFraction * 100).toFixed(1) + "%";
-      document.getElementById("sdBackupCompressBar").style.width = (compressFraction * 100).toFixed(1) + "%";
-      setText("sdBackupCopyLabel", "Read from the SD card \u00b7 " + sdBackupGB(copyDone) + " of " + sdBackupGB(copyTotal) + " GB");
-      setText("sdBackupCompressLabel", "Compress \u00b7 " + sdBackupGB(compressDone) + " of " + sdBackupGB(compressTotal) + " GB" +
-        (stateName === "compress" && outputSize > 0 ? " \u2192 " + sdBackupGB(outputSize) + " GB .xz" : ""));
-      setText("sdBackupElapsed", "Time " + sdBackupDuration(backup.elapsed_ms));
-      setText("sdBackupShrinkLine", stateName === "shrink" ? "Shrinking the image" : "");
+      if (stateName !== "compress")
+        sdBackupCompressSample = null;
+      bar.classList.toggle("indeterminate", sliding);
+      bar.style.width = sliding ? "" : (fraction * 100).toFixed(1) + "%";
+      setText("sdBackupStepLabel", label);
 
       let text = "";
       if (finished) {

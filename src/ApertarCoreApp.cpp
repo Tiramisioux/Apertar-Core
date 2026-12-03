@@ -12907,7 +12907,6 @@ bool ApertarCoreApp::startSdBackup(bool compress, std::string *error)
         sdBackupDone_ = 0;
         sdBackupTotal_ = 0;
         sdBackupCopyDone_ = sdBackupCopyTotal_ = sdBackupCompressDone_ = sdBackupCompressTotal_ = 0;
-        sdBackupImageDone_ = sdBackupImageTotal_ = sdBackupOutputSize_ = 0;
         sdBackupCompress_ = compress;
         sdBackupSize_ = 0;
         sdBackupPath_.clear();
@@ -12999,7 +12998,6 @@ void ApertarCoreApp::runSdBackup()
         } else if (line == "phase shrink") {
             sdBackupState_ = "shrink";
             sdBackupCopyDone_ = sdBackupCopyTotal_;   // the copy is complete when the shrink starts
-            sdBackupImageDone_ = sdBackupImageTotal_;
             sdBackupDone_ = 0;
             sdBackupTotal_ = 0;
         } else if (std::sscanf(line.c_str(), "phase compress %llu", &a) == 1) {
@@ -13015,11 +13013,6 @@ void ApertarCoreApp::runSdBackup()
                 sdBackupCopyDone_ = a;
             else if (sdBackupState_ == "compress")
                 sdBackupCompressDone_ = a;
-        } else if (std::sscanf(line.c_str(), "image %llu %llu", &a, &b) == 2) {
-            sdBackupImageDone_ = a;
-            sdBackupImageTotal_ = b;
-        } else if (std::sscanf(line.c_str(), "output %llu", &a) == 1) {
-            sdBackupOutputSize_ = a;
         } else if (std::sscanf(line.c_str(), "done %1023s %llu", pathText, &b) == 2) {
             sawDone = true;
             donePath = pathText;
@@ -13150,9 +13143,6 @@ std::string ApertarCoreApp::sdBackupStateJson() const
         << ",\"copy_total\":" << sdBackupCopyTotal_
         << ",\"compress_done\":" << sdBackupCompressDone_
         << ",\"compress_total\":" << sdBackupCompressTotal_
-        << ",\"image_done\":" << sdBackupImageDone_
-        << ",\"image_total\":" << sdBackupImageTotal_
-        << ",\"output_size\":" << sdBackupOutputSize_
         << ",\"compress\":" << (sdBackupCompress_ ? "true" : "false")
         << ",\"latest_image\":" << latestImage
         << ",\"error\":\"" << escapeJson(sdBackupError_) << "\"}";
