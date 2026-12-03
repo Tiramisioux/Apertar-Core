@@ -6,7 +6,7 @@
 #
 # The copy reads what is in use. With an ext4 root as the card's last partition (Raspberry Pi OS), dd copies
 # everything before the root partition (partition table, boot partition) and e2image -ra copies the root
-# file system's allocated blocks to their offset in the image; the free space stays a hole in the sparse image.
+# file system's allocated blocks to their offset in the image; the free space is skipped on the card.
 # Other layouts: dd up to the end of the last partition. Called by apertar-core
 # (as `sudo -n /usr/local/libexec/apertar-sd-backup /media/RAW`) when the Settings button "Back up SD card" is
 # pressed; Core ends it with SIGTERM (sudo relays the signal to this script) when the backup is cancelled.
@@ -144,24 +144,17 @@ if [ "$END" -le 0 ] || [ "$END" -gt "$CARD" ]; then
 fi
 
 # Copy mode: e2image when the root is ext4, on this card, and its last partition; dd up to END otherwise.
+# Both write an image of END bytes. On exFAT (no sparse files) the kernel fills the skipped free space with
+# zeros, so the drive needs room for all of it; the card is still read only where blocks are in use.
+# Progress, both modes: the position in the image (e2image writes in block order), total END.
 MODE=dd
-USED_K=""
 if [ "$(findmnt -n -o FSTYPE / 2>/dev/null)" = ext4 ] && [ "$ROOT_START" -gt 0 ] && [ "$ROOT_END" -eq "$END" ] &&
    [ -b "/dev/$ROOT_PART" ] && command -v e2image >/dev/null 2>&1 && command -v truncate >/dev/null 2>&1; then
-    USED_K=$(df -P -k / 2>/dev/null | awk 'NR==2 {print $3}')
-    case "$USED_K" in
-        ""|*[!0-9]*) ;;
-        *) MODE=e2image ;;
-    esac
+    MODE=e2image
 fi
-if [ "$MODE" = e2image ]; then
-    TOTAL=$((ROOT_START + USED_K * 1024))   # an estimate: e2image also copies file system metadata
-    NEED=$((2 * TOTAL + 1073741824))        # PiShrink moves blocks inside the sparse image
-else
-    TOTAL=$END
-    NEED=$((TOTAL + 1073741824))
-fi
-log "copy mode $MODE: about $TOTAL bytes from $SRCDEV (card $CARD bytes, partitions end at $END)"
+TOTAL=$END
+NEED=$((TOTAL + 1073741824))
+log "copy mode $MODE: $TOTAL bytes image from $SRCDEV (card $CARD bytes)"
 
 FREE_K=$(df -P -k "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
 case "$FREE_K" in
@@ -243,11 +236,10 @@ if [ "$MODE" = e2image ]; then
     # 2. the root file system's allocated blocks, at the root partition's offset in the image
     e2image -ra -f -O "$ROOT_START" "/dev/$ROOT_PART" "$RAW" >&2 &
     E2_PID=$!
-    # progress: the bytes the image holds on disk (its holes are the free space)
+    # progress: the image's length, which grows as e2image moves through the file system
     (
         while kill -0 "$E2_PID" 2>/dev/null; do
-            set -- $(stat -c '%b %B' "$RAW" 2>/dev/null || echo 0 0)
-            echo "progress $(($1 * $2))"
+            echo "progress $(stat -c %s "$RAW" 2>/dev/null || echo 0)"
             sleep 1
         done
     ) &

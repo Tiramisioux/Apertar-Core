@@ -7348,8 +7348,7 @@ std::string_view webControlPageHtml()
                   <div class="sd-backup-line"><span id="sdBackupShrinkLine" class="subtle-note"></span></div>
                   <div class="sd-backup-line"><span id="sdBackupCompressLabel">Compress</span></div>
                   <div class="progress-track"><div class="progress-fill" id="sdBackupCompressBar"></div></div>
-                  <div class="sd-backup-line"><span id="sdBackupOverallLabel">Overall</span><span id="sdBackupElapsed" class="subtle-note"></span></div>
-                  <div class="progress-track"><div class="progress-fill" id="sdBackupOverallBar"></div></div>
+                  <div class="sd-backup-line"><span id="sdBackupElapsed" class="subtle-note"></span></div>
                 </div>
                 <span class="subtle-note" id="sdBackupStatus"></span>
                 <div class="sd-backup-actions">
@@ -23374,23 +23373,10 @@ std::string_view webControlPageHtml()
       const compressDone = stateName === "compress" ? Number(backup.compress_done || 0) : 0;
       const copyFraction = stateName === "copy" ? sdBackupFraction(copyDone, copyTotal) : 1;
       const compressFraction = stateName === "compress" ? sdBackupFraction(compressDone, compressTotal) : 0;
-      // Overall: copy 60 %, shrink 10 % (0.6 at its start, 0.7 when compress starts), compress 30 %.
-      let overall = 0;
-      if (stateName === "copy")
-        overall = copyFraction * 0.6;
-      else if (stateName === "shrink")
-        overall = 0.6;
-      else if (stateName === "compress")
-        overall = 0.7 + compressFraction * 0.3;
-      else if (finished)
-        overall = 1;
-      const overallPercent = Math.round(overall * 100);
       document.getElementById("sdBackupCopyBar").style.width = (copyFraction * 100).toFixed(1) + "%";
       document.getElementById("sdBackupCompressBar").style.width = (compressFraction * 100).toFixed(1) + "%";
-      document.getElementById("sdBackupOverallBar").style.width = (overall * 100).toFixed(1) + "%";
       setText("sdBackupCopyLabel", "Copy \u00b7 " + sdBackupGB(copyDone) + " of " + sdBackupGB(copyTotal) + " GB");
       setText("sdBackupCompressLabel", "Compress \u00b7 " + sdBackupGB(compressDone) + " of " + sdBackupGB(compressTotal) + " GB");
-      setText("sdBackupOverallLabel", "Overall \u00b7 " + overallPercent + " %");
       setText("sdBackupElapsed", "Time " + sdBackupDuration(backup.elapsed_ms));
       setText("sdBackupShrinkLine", stateName === "shrink" ? "Shrinking the image" : "");
 
