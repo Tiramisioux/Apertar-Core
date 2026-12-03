@@ -23,6 +23,7 @@
 #include "hardware/HardwareConfigStore.hpp"
 #include "hardware/ButtonActionList.hpp"
 #include "hardware/BootConfigText.hpp"
+#include "camera/TuningAf.hpp"
 #include <sys/utsname.h>
 #include "hardware/Mpu6050RecordingSession.hpp"
 #include "web/WebControlPage.hpp"
@@ -8776,6 +8777,25 @@ bool ApertarCoreApp::start()
 #endif
 
     CameraController::selectCamera(options_.camera);
+    if (!secondaryRole()) {
+        // The working lens's calibration gives the tuning file its rpi.af at every camera start: its own map, or, for a
+        // lens with a focus range but no map, a line from infinity (0 m^-1) to the nearest distance it reports.
+        tuning::lensAfSource() = [this]() -> std::optional<tuning::LensAf> {
+            const hardware::cef168::Status status = lens_.read(false);
+            const hardware::cef168::Entry &lens = status.library.working;
+            const auto range = hardware::cef168::focusRange(lens);
+            if (!status.present || !range)
+                return std::nullopt;
+            tuning::LensAf af;
+            af.stepFrames = lens.stepFrames.value_or(4);
+            if (lens.pwlMap.size() >= 4 && lens.pwlMap.size() % 2 == 0)
+                af.map = lens.pwlMap;
+            else
+                af.map = {0.0, static_cast<double>(range->second),
+                          100.0 / std::max(1u, lens.distanceMinCm.value_or(30)), static_cast<double>(range->first)};
+            return af;
+        };
+    }
     if (!camera_.start(options_.mediaRoot, options_.simulateCamera)) {
         stopMjpegEncoder();
         stopPreviewPublisher();
@@ -11006,9 +11026,9 @@ std::string ApertarCoreApp::lensBody()
            ",\"boot_note\":" + (lensBootNote_.empty() ? std::string("null") : bootconf::jsonString(lensBootNote_)) + "}";
 }
 
-// The Pinefeat lens node. With the imx477 driver 0.0.3 installed (cef168.ko for the running kernel, and an imx477 overlay
-// that has the cef168 parameter), each active imx477 line in config.txt gets ,cef168 at start; it takes effect at the next
-// reboot. The cef168 driver registers its subdevice without talking to the board, so the sensor starts with or without an
+// The Pinefeat lens node. With cef168.ko installed for the running kernel (the imx477 driver package 0.0.3), each active
+// imx477, imx585 or imx283 line in config.txt whose installed overlay has the cef168 parameter gets ,cef168 at start; it
+// takes effect at the next reboot. The cef168 driver registers its subdevice without talking to the board, so the sensor starts with or without an
 // adapter on the bus. [lens] auto_overlay=false leaves config.txt as it is.
 void ApertarCoreApp::ensureLensNode()
 {
@@ -11027,12 +11047,16 @@ void ApertarCoreApp::ensureLensNode()
         }
     }
     const std::filesystem::path path = bootConfigPath();
-    if (!driver || readTextFileRaw(path.parent_path() / "overlays" / "imx477.dtbo").find("pinefeat,cef168") == std::string::npos)
+    std::set<std::string> overlays;   // the installed sensor overlays that have the cef168 lens node
+    for (const std::string &name : bootconf::cef168Sensors())
+        if (readTextFileRaw(path.parent_path() / "overlays" / (name + ".dtbo")).find("pinefeat,cef168") != std::string::npos)
+            overlays.insert(name);
+    if (!driver || overlays.empty())
         return;
     const std::string text = readTextFileRaw(path);
     if (text.empty())
         return;
-    const bootconf::LensNodeEdit edit = bootconf::withCef168(text, bootConfigFacts().board);
+    const bootconf::LensNodeEdit edit = bootconf::withCef168(text, bootConfigFacts().board, overlays);
     if (edit.lines.empty())
         return;
     std::string where = edit.lines.size() == 1 ? "line " : "lines ";
@@ -11041,12 +11065,12 @@ void ApertarCoreApp::ensureLensNode()
     std::string error;
     std::string how;
     if (writeBootConfigText(edit.text, &error, &how)) {
-        std::cerr << "ApertarCore lens: added cef168 to the imx477 overlay in " << path.string() << " (" << where << ", via "
+        std::cerr << "ApertarCore lens: added cef168 to the sensor overlay in " << path.string() << " (" << where << ", via "
                   << how << "); takes effect at the next reboot\n";
         lensBootNote_ = "config.txt " + where + " now loads the lens driver (cef168). Reboot to use the adapter.";
     } else {
         std::cerr << "ApertarCore lens: could not add cef168 to " << path.string() << ": " << error << "\n";
-        lensBootNote_ = "Add ,cef168 to the imx477 overlay in config.txt (" + where + ") and reboot. " + error;
+        lensBootNote_ = "Add ,cef168 to the sensor overlay in config.txt (" + where + ") and reboot. " + error;
     }
 }
 
@@ -11130,6 +11154,13 @@ std::string ApertarCoreApp::handleSetLens(const ControlCommand &command)
             return errorReply(command.id, "Stop recording before calibrating the lens.");
         if (const std::string error = lens_.calibrate(); !error.empty())   // returns at once; get_lens follows the run
             return errorReply(command.id, error);
+    }
+    // autofocus=once: one libcamera autofocus scan, then the lens holds (the lens_autofocus action, the Lens panel's Focus once).
+    if (const auto autofocus = command.string("autofocus")) {
+        if (*autofocus != "once")
+            return errorReply(command.id, "autofocus takes the value once.");
+        if (!camera_.autofocusOnce())
+            return errorReply(command.id, camera_.lastError());
     }
 
     const lensns::Settings settings = lens_.settings();
@@ -11478,6 +11509,10 @@ void ApertarCoreApp::handleSingleHardwareInputAction(const std::string &action)
     }
     if (action == "lens_calibrate") {
         dispatch("set_lens", { { "calibrate", "true" } });
+        return;
+    }
+    if (action == "lens_autofocus") {
+        dispatch("set_lens", { { "autofocus", "once" } });
         return;
     }
     if (action == "preview_opacity_up" || action == "preview_opacity_down") {

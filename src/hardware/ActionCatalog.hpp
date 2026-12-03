@@ -92,6 +92,7 @@ inline constexpr Spec kSpecs[] = {
     {"lens_iris_up", "Lens (Pinefeat)", "Iris closes one step (higher f-number)", "lens_iris_up,iris_close,iris_closer"},
     {"lens_iris_down", "Lens (Pinefeat)", "Iris opens one step (lower f-number)", "lens_iris_down,iris_open,iris_opener"},
     {"lens_calibrate", "Lens (Pinefeat)", "Calibrate the lens (AF/MF switch on AF)", "lens_calibrate,calibrate_lens", Button},
+    {"lens_autofocus", "Lens (Pinefeat)", "Focus once: one autofocus scan, then the lens holds", "lens_autofocus,focus_once,autofocus_once", Button},
     {"eject", "Media", "Eject media", "eject,unmount,eject_media,unmount_media"},
     {"standby", "System", "Standby (button only, keep it last)", "standby,standby_toggle", Button},
     {"run_script", "Scripts", "Run all scripts", "run_script,script"},

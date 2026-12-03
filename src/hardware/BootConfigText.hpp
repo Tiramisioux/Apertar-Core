@@ -1244,14 +1244,22 @@ inline bool displayDiffers(const State &a, const State &b)
 
 // ---- the Pinefeat CEF168 lens node (imx477 driver 0.0.3) ---------------------------------------------------------
 
-// Each active imx477 line in a section this board reads gets the overlay parameter cef168 (the driver's lens node,
-// lens-focus on the sensor). A line that has it stays as it is; commented lines and the fenced fan block stay too.
+// The sensor overlays with a cef168 lens node: imx477 (driver package 0.0.3), imx585 and imx283 (cinemate-port drivers).
+inline const std::vector<std::string> &cef168Sensors()
+{
+    static const std::vector<std::string> names{"imx477", "imx585", "imx283"};
+    return names;
+}
+
+// Each active line in a section this board reads that loads one of `overlays` (lowercase overlay names: the ones whose
+// installed .dtbo has the cef168 parameter) gets the parameter cef168 (the driver's lens node, lens-focus on the
+// sensor). A line that has it stays as it is; commented lines and the fenced fan block stay too.
 struct LensNodeEdit {
     std::string text;
     std::vector<size_t> lines;   // 1-based lines that gained the parameter; empty = the text is unchanged
 };
 
-inline LensNodeEdit withCef168(const std::string &text, const Board &board)
+inline LensNodeEdit withCef168(const std::string &text, const Board &board, const std::set<std::string> &overlays)
 {
     const Document doc = parseDocument(text, board);
     LensNodeEdit edit;
@@ -1260,7 +1268,7 @@ inline LensNodeEdit withCef168(const std::string &text, const Board &board)
         std::string raw = line.raw;
         if (line.applies && !line.comment && !line.fenced) {
             auto overlay = overlayOf(line);
-            if (overlay && lower(overlay->name) == "imx477" && !hasParam(*overlay, "cef168")) {
+            if (overlay && overlays.count(lower(overlay->name)) && !hasParam(*overlay, "cef168")) {
                 overlay->params.push_back("cef168");
                 raw = detail::withValue(raw, overlayText(*overlay));
                 edit.lines.push_back(i + 1);

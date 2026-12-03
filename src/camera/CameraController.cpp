@@ -19,6 +19,7 @@
 #include "audio/AudioRecordingSession.hpp"
 #include "cdng/CdngEncoder.hpp"
 #include "camera/TuningTdnStrip.hpp"
+#include "camera/TuningAf.hpp"
 #include "cdng/BlackLevel.hpp"
 #include "cdng/FramePath.hpp"
 #include "cdng/ClearHdrCcmp.hpp"
@@ -2717,13 +2718,8 @@ libcamera::ControlList controlsForSettings(const CaptureSettings &settings,
                      libcamera::Span<const libcamera::Rectangle>(windows));
     }
 
-    if (settings.autofocusMode == AutofocusMode::Auto &&
-        controlInfoHas(controlInfo, libcamera::controls::AfTrigger) &&
-        intControlSupportsValue(controlInfo,
-                                libcamera::controls::AfTrigger,
-                                libcamera::controls::AfTriggerStart)) {
-        controls.set(libcamera::controls::AfTrigger, libcamera::controls::AfTriggerStart);
-    }
+    // AfTrigger is not part of the settings: Auto scans once when it is chosen (setAutofocusMode) and on autofocusOnce(),
+    // and holds in between, so an ISO or shutter change leaves the focus where it is.
 #else
     (void)configuredResolution;
 #endif
@@ -7817,6 +7813,13 @@ public:
                 if (!note.empty())
                     std::cerr << "ApertarCore preview tdn: " << note << "\n";
             }
+            // A calibrated lens on the Pinefeat adapter: the tuning file gets its rpi.af (libcamera autofocus).
+            if (const auto af = tuning::currentLensAf()) {
+                std::string note;
+                const std::string withAf = tuning::withLensAf(activePath, *af, tuningPipeline, note);
+                std::cerr << "ApertarCore lens AF: " << (note.empty() ? "rpi.af from the lens calibration, " + withAf : note) << "\n";
+                activePath = withAf;
+            }
             setActiveTuningFile(activePath);
             return activePath;
         };
@@ -8941,6 +8944,32 @@ public:
         return sensorBinning_;
 #else
         return {};
+#endif
+    }
+
+    // One autofocus scan on the next request: AfMode Auto and AfTrigger Start. libcamera's AF then holds the lens; a
+    // later settings apply sends the operator's AF mode again (Manual: the lens stays where the scan left it).
+    bool queueAutofocusOnce(std::string *error)
+    {
+#if APERTARCORE_HAS_LIBCAMERA && defined(LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AF_MODE)
+        if (!camera_) {
+            *error = "Start the camera to focus.";
+            return false;
+        }
+        const libcamera::ControlInfoMap &info = camera_->controls();
+        if (!controlInfoHas(info, libcamera::controls::AfTrigger) ||
+            !intControlSupportsValue(info, libcamera::controls::AfMode, libcamera::controls::AfModeAuto)) {
+            *error = "Focus once needs a calibrated lens on the adapter when the camera starts; after a calibration, "
+                     "it works from the next camera start.";
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(controlsMutex_);
+        pendingControls_.set(libcamera::controls::AfMode, libcamera::controls::AfModeAuto);
+        pendingControls_.set(libcamera::controls::AfTrigger, libcamera::controls::AfTriggerStart);
+        return true;
+#else
+        *error = "This build has no libcamera autofocus controls.";
+        return false;
 #endif
     }
 
@@ -13844,9 +13873,45 @@ bool CameraController::setFpsSpeedRamp(bool enabled, bool keepExposure, bool str
 bool CameraController::setAutofocusMode(AutofocusMode mode)
 {
     std::lock_guard<std::mutex> lock(mutex_);
+    const bool startScan = mode == AutofocusMode::Auto && settings_.autofocusMode != AutofocusMode::Auto;
     CaptureSettings next = settings_;
     next.autofocusMode = mode;
-    return applySettingsLocked(next, false);
+    if (!applySettingsLocked(next, false))
+        return false;
+    // Choosing Auto scans once; the lens then holds until the next Focus once.
+    if (startScan && !simulateCamera_ && session_) {
+        std::string error;
+        if (!session_->queueAutofocusOnce(&error))
+            std::cerr << "ApertarCore autofocus: " << error << "\n";
+    }
+    return true;
+}
+
+// Focus once (the lens_autofocus action, set_lens autofocus=once): one libcamera autofocus scan, then the lens holds.
+// The AF mode setting stays as it is; in Continuous, autofocus already follows the scene.
+bool CameraController::autofocusOnce()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (settings_.autofocusMode == AutofocusMode::Continuous) {
+        setErrorLocked("Autofocus is set to Continuous and follows the scene. Set it to Manual or Auto to focus once.");
+        return false;
+    }
+    if (state_ == CameraState::Standby) {
+        setErrorLocked("Wake the camera to focus.");
+        return false;
+    }
+    if (simulateCamera_ || !session_) {
+        setErrorLocked("Start the camera to focus.");
+        return false;
+    }
+    std::string error;
+    if (!session_->queueAutofocusOnce(&error)) {
+        setErrorLocked(error);
+        return false;
+    }
+    lastError_.clear();
+    std::cerr << "ApertarCore autofocus: focus once\n";
+    return true;
 }
 
 bool CameraController::setAutofocusRange(AutofocusRange range)

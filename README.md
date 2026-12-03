@@ -351,7 +351,7 @@ Then the sensor line in `/boot/firmware/config.txt` needs the parameter:
 dtoverlay=imx477,cam0,link-frequency=891000000,cef168
 ```
 
-Core adds it at start: when `cef168.ko` is installed for the running kernel and the IMX477 overlay has the `cef168` parameter, each active `imx477` line in a section this board reads gets `,cef168`, through the Boot Config helper (`config.txt.apertar.bak` keeps the previous file). The Lens adapter card then says which line changed; reboot once. The `cef168` driver registers its subdevice without talking to the board, so the camera starts with or without an adapter mounted. To keep `config.txt` as it is, set `auto_overlay=false` under `[lens]` in `apertar-hardware.conf`. By hand: add `,cef168` to the line and reboot.
+Core adds it at start: when `cef168.ko` is installed for the running kernel and the IMX477 overlay has the `cef168` parameter, each active `imx477` line in a section this board reads gets `,cef168` (and each `imx585` or `imx283` line, once their `cinemate-port` drivers with the lens node are installed: see below), through the Boot Config helper (`config.txt.apertar.bak` keeps the previous file). The Lens adapter card then says which line changed; reboot once. The `cef168` driver registers its subdevice without talking to the board, so the camera starts with or without an adapter mounted. To keep `config.txt` as it is, set `auto_overlay=false` under `[lens]` in `apertar-hardware.conf`. By hand: add `,cef168` to the line and reboot.
 
 **Add `cef168` only with 0.0.3 installed.** A lens node without `cef168.ko` keeps the sensor waiting for its lens driver, and the camera stays absent. To undo, set `auto_overlay=false`, remove `,cef168` and reboot. The Boot Config card keeps the parameter when it edits the line.
 
@@ -359,7 +359,9 @@ Check after the reboot: `ls /sys/bus/i2c/devices/` lists `0-000d` (cam1; `10-000
 
 First use of a lens: set the lens switch to **AF**, press **Calibrate** in the Lens panel and wait for "done". The board stores the focus calibration per lens, so this is once per lens. Then enter the lens's aperture range (the lens cannot report it) and **Save as new**. Core picks the saved lens again when it is mounted and sends it its last iris. An uncalibrated lens reads a focus range of 0-65535 and focus stepping is refused.
 
-Autofocus through libcamera also needs an `rpi.af` section in the tuning file (Pinefeat's `calibrate` tool prints one); this is not set up by the above and is untested here.
+The IMX585 and IMX283 drivers on `cinemate-port` (`Tiramisioux/imx585-v4l2-driver`, `Tiramisioux/imx283-v4l2-driver`) carry the same dormant `cef168@d` node and `cef168` parameter (`dtoverlay=imx585,cam0,cef168`); the lens driver is `cef168.ko` from the IMX477 package above, so install that too. Each driver's `./setup.sh` installs its overlay.
+
+Autofocus runs in libcamera, which needs an `rpi.af` section in the tuning file; the stock IMX477 files have none. With a calibrated lens mounted, Core adds one at every camera start: it loads a copy of the tuning file (`~/.cache/apertar-core/tuning/<stem>_af.json`) with `rpi.af` before `rpi.hdr`, built from the lens's calibration (its `map` and `step_frames`, the numbers Pinefeat's `calibrate` tool prints; a lens with a focus range and no map gets a line from infinity to its nearest reported distance). A tuning file with its own `rpi.af` is used as it is. The copy changes nothing else: `imx585_clearHDR.json`, which leaves out `rpi.hdr` on purpose (the stock `rpi.hdr` pins exposure and gain in Clear HDR), gets `rpi.af` after `rpi.sharpen` and stays without `rpi.hdr`. AF mode Continuous follows the scene: with contrast AF each refocus is a sweep through the range. **Focus once** (the `lens_autofocus` button action, the Lens panel's button, `set_lens` `autofocus`=`once`) runs one scan and then holds, in Manual or Auto; choosing Auto runs one scan too, and a change of ISO, shutter or other settings leaves the focus where it is. In manual AF mode libcamera leaves the lens where it is; the Lens panel, the lens buttons and the encoders move it. A newly calibrated or swapped lens reaches the tuning file at the next camera start. The log line `ApertarCore lens AF:` names the file in use. The touch UI shows the focus distance in italics while autofocus drives the lens: AF mode Auto or Continuous, and the lens's last focus move ran its motor. The board reports no AF/MF switch state; with the switch on MF a move leaves the motor still and the board's move time reads 0-2 ms, so the italics go. After the switch goes back to AF they return with the first autofocus move.
 
 Before recording, make sure the intended media is actually mounted at the selected path. An existing folder by itself does not prove that an external drive is mounted there.
 
@@ -505,12 +507,14 @@ curl -s -X POST http://apertar.local:8000/api/command -d '{"cmd":"set_lens","iri
 curl -s -X POST http://apertar.local:8000/api/command -d '{"cmd":"set_lens","aperture_min":1.8,"aperture_max":22,"iris_step":1}'
 # calibrate (lens switch on AF, not recording): returns at once, poll get_lens until calibration.state is done or failed
 curl -s -X POST http://apertar.local:8000/api/command -d '{"cmd":"set_lens","calibrate":true}'
+# focus once: one autofocus scan, then the lens holds (AF mode Manual or Auto; the lens_autofocus action does the same)
+curl -s -X POST http://apertar.local:8000/api/command -d '{"cmd":"set_lens","autofocus":"once"}'
 # save the working lens under a name, later pick it again
 curl -s -X POST http://apertar.local:8000/api/command -d '{"cmd":"set_lens","save_as":"Sigma 18-35"}'
 curl -s -X POST http://apertar.local:8000/api/command -d '{"cmd":"set_lens","select":"sigma-18-35"}'
 ```
 
-`set_lens` takes any of `focus`, `focus_step`, `iris`, `iris_step`, `calibrate`, `control` with `value` (any writable control by
+`set_lens` takes any of `focus`, `focus_step`, `iris`, `iris_step`, `calibrate`, `autofocus` (`once`), `control` with `value` (any writable control by
 id or name), `select`, `name`, `save_as`, `save_over`, `delete`, `aperture_min`, `aperture_max`, `focus_step_percent` and
 `iris_step_thirds`, and answers like `get_lens`. The saved lenses are in `~/.config/apertar-core/lenses.conf`; the two step
 sizes are `[lens]` in `apertar-hardware.conf`. `get_state` carries a small `lens` summary.

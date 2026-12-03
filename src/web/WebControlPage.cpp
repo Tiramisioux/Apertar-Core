@@ -7494,6 +7494,7 @@ std::string_view webControlPageHtml()
               <div class="settings-action-row">
                 <button class="secondary-button" id="lensFocusNearButton" type="button">Nearer</button>
                 <button class="secondary-button" id="lensFocusFarButton" type="button">Farther</button>
+                <button class="secondary-button" id="lensAutofocusButton" type="button">Focus once</button>
                 <span class="subtle-note" id="lensFocusNote"></span>
               </div>
               <div class="subtle-note" id="lensAfNote"></div>
@@ -7521,11 +7522,11 @@ std::string_view webControlPageHtml()
               </div>
             </div>
 
-            <div class="settings-card" data-search="encoder knob pot potentiometer action lens_focus_up lens_focus_down lens_iris_up lens_iris_down lens_calibrate lens_focus lens_iris step">
+            <div class="settings-card" data-search="encoder knob pot potentiometer action lens_focus_up lens_focus_down lens_iris_up lens_iris_down lens_calibrate lens_autofocus focus once lens_focus lens_iris step">
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Encoders and pots</h3>
-                  <p class="settings-card-copy">Assign these in Controls. Buttons and encoder turns: <code>lens_focus_up</code>, <code>lens_focus_down</code>, <code>lens_iris_up</code>, <code>lens_iris_down</code>, <code>lens_calibrate</code> (group Lens (Pinefeat)). Potentiometer targets, set in the hardware config file: <code>lens_focus</code>, <code>lens_iris</code>.</p>
+                  <p class="settings-card-copy">Assign these in Controls. Buttons and encoder turns: <code>lens_focus_up</code>, <code>lens_focus_down</code>, <code>lens_iris_up</code>, <code>lens_iris_down</code>, <code>lens_calibrate</code>, <code>lens_autofocus</code> (focus once; group Lens (Pinefeat)). Potentiometer targets, set in the hardware config file: <code>lens_focus</code>, <code>lens_iris</code>.</p>
                 </div>
               </div>
               <div class="settings-field-grid">
@@ -24215,7 +24216,7 @@ std::string_view webControlPageHtml()
         message.textContent = lensState.error;
         lensSetPill("lensStatePill", lensState.error ? "Unavailable" : "Not Loaded", lensState.error ? "bad" : "off");
         ["lensSaveNewButton", "lensSaveOverButton", "lensIrisDownButton", "lensIrisUpButton", "lensCalibrateButton",
-          "lensFocusNearButton", "lensFocusFarButton", "lensApertureApplyButton", "lensApertureClearButton",
+          "lensFocusNearButton", "lensFocusFarButton", "lensAutofocusButton", "lensApertureApplyButton", "lensApertureClearButton",
           "lensStepsApplyButton"].forEach((id) => { document.getElementById(id).disabled = true; });
         ["lensSelect", "lensIrisSelect", "lensFocusRange"].forEach((id) => { document.getElementById(id).disabled = true; });
         return;
@@ -24364,8 +24365,11 @@ std::string_view webControlPageHtml()
       range.disabled = focusOff && !lensState.focusDragging;
       document.getElementById("lensFocusNearButton").disabled = focusOff;
       document.getElementById("lensFocusFarButton").disabled = focusOff;
+      document.getElementById("lensAutofocusButton").disabled = focusOff || lens.af_mode === "continuous";
       lensSetText("lensFocusNote", focusReason);
-      lensSetText("lensAfNote", "Autofocus mode: " + (lens.af_mode || "manual") + ". Read-only here; change it in Record, Autofocus. It works once the tuning file has an rpi.af section.");
+      lensSetText("lensAfNote", "Autofocus mode: " + (lens.af_mode || "manual") + ". Change it in Record, Autofocus. " +
+        (lens.af_mode === "continuous" ? "Continuous follows the scene." : "Focus once runs one autofocus scan, then the lens holds.") +
+        " With a calibrated lens Core adds rpi.af to the tuning file at the camera start.");
 
       // Calibration card
       const cal = lens.calibration || {};
@@ -24638,6 +24642,7 @@ std::string_view webControlPageHtml()
       });
       bind("lensFocusNearButton", "click", () => lensSet({ focus_step: -1 }));
       bind("lensFocusFarButton", "click", () => lensSet({ focus_step: 1 }));
+      bind("lensAutofocusButton", "click", () => lensSet({ autofocus: "once" }, "Focusing."));
 
       bind("lensCalibrateButton", "click", () => lensSet({ calibrate: true }, "Calibration started."));
 

@@ -27,6 +27,10 @@ namespace apertar::hardware::cef168 {
 
 inline constexpr size_t kFrameLength = 15;
 inline constexpr unsigned kInfiniteCm = 65535;   // focus_distance_max for infinity
+// The board's time for the last focus move (moving_time). With the lens's AF/MF switch on MF the motor stays still and
+// the board reports 0-2 ms; on AF a move takes tens of ms (measured 2026-12-04, Canon EF on the CEF168: 1 and 2 ms on
+// MF, 46 and 16 ms for 20 steps on AF). The board reports no switch state of its own, over I2C or serial.
+inline constexpr unsigned kMotorRanMs = 5;
 
 struct Data {
     uint8_t lensId = 0;
@@ -43,6 +47,8 @@ struct Data {
     int span() const { return focusMax - focusMin; }
     // A range of 0..0, ..32767 or ..65535 is a lens the board has not calibrated yet; after a run it holds the real range.
     bool rangeValid() const { return focusRangeValid(focusMin, focusMax); }
+    // The last focus move ran the lens motor: the lens switch is on AF.
+    bool motorRan() const { return movingTime >= kMotorRanMs; }
 };
 
 // CRC-8, MSB first, polynomial 0xA8 (168), initial value 0xFF: the kernel's crc8() with CRC8_INIT_VALUE, as cef168.c uses it.
@@ -362,7 +368,11 @@ inline std::string statusSummaryJson(const Status &status)
         ",\"distance_max_cm\":" + (data && !infinity ? std::to_string(data->distanceMaxCm) : "null") +
         ",\"distance_infinity\":" + (infinity ? "true" : "false") +
         ",\"serial_connected\":" + (status.serial.connected ? "true" : "false") +
-        ",\"show_focus_distance\":" + (status.settings.uiFocusDistance ? "true" : "false") + "}";
+        ",\"show_focus_distance\":" + (status.settings.uiFocusDistance ? "true" : "false") +
+        // autofocus can drive the lens: a calibrated focus range (Core gives the tuning file its rpi.af, camera/TuningAf.hpp)
+        // and the last focus move ran the motor (lens switch on AF). After the switch goes back to AF it turns true with the
+        // first move. The touch UI shows the focus distance in italics while this is true and the AF mode is Auto or Continuous.
+        ",\"autofocus\":" + (status.present && focusRange(status.library.working) && data && data->motorRan() ? "true" : "false") + "}";
 }
 
 // What a recording writes about the lens: nothing without a lens on the board, else what is known (the f-number is the one

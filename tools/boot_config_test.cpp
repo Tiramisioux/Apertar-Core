@@ -525,16 +525,20 @@ int main()
     {
         const std::string text = "[pi4]\ndtoverlay=imx477\n[pi5]\n#dtoverlay=imx477,cam0\n"
                                  "dtoverlay=imx477,cam0,link-frequency=891000000 # main\n[all]\ndtoverlay=vc4-kms-v3d\n";
-        const LensNodeEdit e = withCef168(text, board5);
+        const LensNodeEdit e = withCef168(text, board5, {"imx477"});
         check(e.lines.size() == 1 && e.lines[0] == 5, "cef168: the active Pi 5 imx477 line, line 5");
         check(e.text.find("dtoverlay=imx477,cam0,link-frequency=891000000,cef168 # main\n") != std::string::npos,
               "cef168: appended, the comment kept");
         check(e.text.find("[pi4]\ndtoverlay=imx477\n") != std::string::npos && e.text.find("#dtoverlay=imx477,cam0\n") != std::string::npos,
               "cef168: the [pi4] line and the commented line stay");
-        const LensNodeEdit again = withCef168(e.text, board5);
+        const LensNodeEdit again = withCef168(e.text, board5, {"imx477"});
         check(again.lines.empty() && again.text == e.text, "cef168: a second pass changes nothing");
-        check(withCef168("dtoverlay=imx477", board5).text == "dtoverlay=imx477,cef168", "cef168: no final newline stays so");
-        check(withCef168(kApertar, board5).lines.empty(), "cef168: an imx585 file is left as it is");
+        check(withCef168("dtoverlay=imx477", board5, {"imx477"}).text == "dtoverlay=imx477,cef168", "cef168: no final newline stays so");
+        check(withCef168(kApertar, board5, {"imx477"}).lines.empty(), "cef168: an imx585 file, imx477 only: left as it is");
+        const LensNodeEdit e585 = withCef168(kApertar, board5, {"imx477", "imx585"});
+        check(e585.lines.size() == 1 && e585.lines[0] == 42 &&
+              e585.text.find("dtoverlay=imx585,cam0,link-frequency=891000000,cef168\n") != std::string::npos,
+              "cef168: imx585 with a lens-node overlay, line 42");
     }
 
     std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "PASSED", g_failed);

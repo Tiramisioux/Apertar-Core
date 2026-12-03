@@ -177,6 +177,7 @@ public:
     // one that names none follows the ladder. False with *error otherwise.
     bool applyLadderToPreset(CaptureSettings &settings, bool namesMode, std::string *error) const;
     bool setAutofocusMode(AutofocusMode mode);
+    bool autofocusOnce();   // one autofocus scan, then the lens holds (lens_autofocus, set_lens autofocus=once)
     bool setAutofocusRange(AutofocusRange range);
     bool setAutofocusSpeed(AutofocusSpeed speed);
     bool setAutofocusWindow(double x, double y, double width, double height);

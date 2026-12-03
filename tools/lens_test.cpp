@@ -395,7 +395,12 @@ int main()
         CHECK(cef::statusSummaryJson(status) == "{\"present\":false,\"state\":\"absent\",\"lens_name\":\"\",\"iris\":null,\"focus_position\":null,"
                                                 "\"aperture_min\":null,\"aperture_max\":null,\"focal_length_mm\":null,\"focal_min_mm\":null,"
                                                 "\"focal_max_mm\":null,\"distance_min_cm\":null,\"distance_max_cm\":null,\"distance_infinity\":false,"
-                                                "\"serial_connected\":false,\"show_focus_distance\":false}");
+                                                "\"serial_connected\":false,\"show_focus_distance\":false,\"autofocus\":false}");
+        cef::Data moved;
+        moved.movingTime = 2;
+        CHECK(!moved.motorRan());   // lens switch on MF: 0-2 ms
+        moved.movingTime = 16;
+        CHECK(moved.motorRan());    // on AF: tens of ms
         CHECK(!cef::lensMetadata(status).any());
         uint8_t raw[15];
         frame(raw, 0xEB, 0, 100, 0, 1192, 600, 35, 41);
@@ -408,7 +413,7 @@ int main()
         status.settings.uiFocusDistance = true;
         std::string json = cef::statusSummaryJson(status);
         CHECK(json.find("\"iris\":5.6,\"focus_position\":600,\"aperture_min\":4,\"aperture_max\":16,\"focal_length_mm\":null") != std::string::npos);
-        CHECK(json.find("\"distance_min_cm\":35,\"distance_max_cm\":41,\"distance_infinity\":false,\"serial_connected\":false,\"show_focus_distance\":true}") != std::string::npos);
+        CHECK(json.find("\"distance_min_cm\":35,\"distance_max_cm\":41,\"distance_infinity\":false,\"serial_connected\":false,\"show_focus_distance\":true,\"autofocus\":false}") != std::string::npos);
 
         status.serial.connected = true;
         status.serial.lensConnected = true;
