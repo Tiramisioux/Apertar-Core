@@ -10829,9 +10829,13 @@ std::string_view webControlPageHtml()
     }
 
     // The class a family pill leads to: Core keeps the bit depth, except that Clear HDR on is 12-bit from SDR
-    // and Clear HDR off is 12-bit SDR.
+    // and Clear HDR off is 12-bit SDR. ProRes reads the sensor at 10-bit SDR or 16-bit Clear HDR.
     function imx585TargetClassKey(snapshot, clearHdr) {
-      return clearHdr === !!(snapshot && snapshot.clear_hdr) ? imx585ClassKey(snapshot) : (clearHdr ? "h12" : "s12");
+      if (clearHdr === !!(snapshot && snapshot.clear_hdr))
+        return imx585ClassKey(snapshot);
+      if (String((snapshot && snapshot.recording_format) || "").toLowerCase() === "prores")
+        return clearHdr ? "h16" : "s10";
+      return clearHdr ? "h12" : "s12";
     }
 
     // The sizes of a class as {width, height, binned}: the probed pool, else the table above. A mono sensor
@@ -10902,7 +10906,8 @@ std::string_view webControlPageHtml()
       return imx585FamilyKey(imx585CurrentRow(snapshot)) + (snapshot && snapshot.clear_hdr ? "-hdr" : "");
     }
 
-    // Clear HDR (cDNG/MLV video) is part of the family pill, as long as the class has sizes of that family.
+    // Clear HDR (cDNG, MLV and ProRes video) is part of the family pill, as long as the class has sizes of that family.
+    // In H.264 it is the "4K Clear HDR" item of the size list (processedVideoBaseResolutionOptionsForSnapshot).
     // A mono sensor shows only the pills the pool offers.
     function imx585BaseResolutionOptions(snapshot) {
       const hdrAllowed = clearHdrAvailableForSnapshot(snapshot);
@@ -10931,7 +10936,7 @@ std::string_view webControlPageHtml()
     function clearHdrAvailableForSnapshot(snapshot) {
       const format = String((snapshot && snapshot.recording_format) || "").toLowerCase();
       return imx585Selected(snapshot) && !(snapshot && snapshot.photo_mode_enabled)
-        && (format === "cdng" || format === "mlv");
+        && (format === "cdng" || format === "mlv" || format === "prores" || format === "h264");
     }
 
     // The crop row: the ratios of the current family in the current class, "2.39:1 · 3840x1608".
@@ -10958,8 +10963,12 @@ std::string_view webControlPageHtml()
     // after the size, unless the Mode Ladder is on: it owns the FPS, and set_fps would end a Clear HDR override.
     // Turning it off takes the nearest row of the new class on its own.
     function imx585BaseCommands(snapshot, value) {
-      if (processedVideoRecordFormatForSnapshot(snapshot))
-        return [h264ResolutionCommandPayload(h264ResolutionFromBaseSelection(snapshot, value))];
+      if (processedVideoRecordFormatForSnapshot(snapshot)) {
+        if (value === "clearhdr")
+          return snapshot.clear_hdr ? [] : [{ cmd: "set_clear_hdr", enabled: "true" }];
+        return (snapshot.clear_hdr ? [{ cmd: "set_clear_hdr", enabled: "false" }] : [])
+          .concat([h264ResolutionCommandPayload(h264ResolutionFromBaseSelection(snapshot, value))]);
+      }
       const clearHdr = /-hdr$/.test(value);
       const commands = clearHdr === !!snapshot.clear_hdr ? [] : [{ cmd: "set_clear_hdr", enabled: clearHdr ? "true" : "false" }];
       const current = resolutionLabelFromSnapshot(snapshot).split("x");
@@ -11674,9 +11683,19 @@ std::string_view webControlPageHtml()
       );
     }
 
+    // On the IMX585 the list ends with "4K Clear HDR", as in the touch UI: Core reads the sensor at 3840x2160 in
+    // Clear HDR; picking a size turns Clear HDR off again.
     function processedVideoBaseResolutionOptionsForSnapshot(snapshot) {
       const maxWidth = Number(snapshot && snapshot.recording_capabilities && snapshot.recording_capabilities.h264_max_width) || 2560;
-      return h264BaseResolutionOptions.filter(option => Number(option.value.split("x")[0]) <= maxWidth);
+      const options = h264BaseResolutionOptions.filter(option => Number(option.value.split("x")[0]) <= maxWidth);
+      return imx585Selected(snapshot)
+        ? options.concat([{ value: "clearhdr", label: "4K Clear HDR", enabled: clearHdrAvailableForSnapshot(snapshot) }])
+        : options;
+    }
+
+    // The value the size list shows: "clearhdr" while Clear HDR is on in ProRes/H.264.
+    function processedVideoResolutionPillValue(snapshot, baseValue) {
+      return snapshot && snapshot.clear_hdr ? "clearhdr" : baseValue;
     }
 
     function captureCodecLabel(formatValue) {
@@ -12852,6 +12871,7 @@ std::string_view webControlPageHtml()
         ? processedVideoBaseResolutionOptionsForSnapshot(snapshot)
         : (cropControlsAvailable ? sensorBaseResolutionOptionsForSnapshot(snapshot) : selectEntriesFromChoices(resolutionOptions));
       const resolutionBaseValue = h264RecordFormat ? h264BaseResolutionValueFromSnapshot(snapshot) : resolutionBaseValueFromSnapshot(snapshot);
+      const resolutionPillValue = h264RecordFormat ? processedVideoResolutionPillValue(snapshot, resolutionBaseValue) : resolutionBaseValue;
       const cropRatioOptions = h264RecordFormat ? h264CropOptionsForBase(resolutionBaseValue) : sensorCropRatioOptionsForSnapshot(snapshot);
       const cropRatioValue = h264RecordFormat ? h264CropRatioValueFromSnapshot(snapshot) : cropRatioValueFromSnapshot(snapshot);
       const cropRatioEnabled = h264RecordFormat || cropControlsAvailable;
@@ -13045,7 +13065,7 @@ std::string_view webControlPageHtml()
             const ladderActive = snapshot.ladder_active === true;
             const grid = createFavoriteFieldGrid();
             if (cropControlsVisible) {
-              grid.appendChild(createFavoriteSelectEntryField(h264RecordFormat ? processedVideoSizeLabel(recordFormatText) : "Resolution", resolutionSelectOptions(snapshot, resolutionBaseOptions), resolutionBaseValue, async (value) => {
+              grid.appendChild(createFavoriteSelectEntryField(h264RecordFormat ? processedVideoSizeLabel(recordFormatText) : "Resolution", resolutionSelectOptions(snapshot, resolutionBaseOptions), resolutionPillValue, async (value) => {
                 for (const command of resolutionBaseCommands(snapshot, value))
                   await dispatchFavoriteCommand(command);
               }, false));
@@ -17752,6 +17772,7 @@ std::string_view webControlPageHtml()
         ? processedVideoBaseResolutionOptionsForSnapshot(snapshot)
         : (cropControlsAvailable ? sensorBaseResolutionOptionsForSnapshot(snapshot) : selectEntriesFromChoices(resolutionOptions));
       const resolutionBaseValue = h264RecordFormat ? h264BaseResolutionValueFromSnapshot(snapshot) : resolutionBaseValueFromSnapshot(snapshot);
+      const resolutionPillValue = h264RecordFormat ? processedVideoResolutionPillValue(snapshot, resolutionBaseValue) : resolutionBaseValue;
       const cropRatioOptions = h264RecordFormat ? h264CropOptionsForBase(resolutionBaseValue) : sensorCropRatioOptionsForSnapshot(snapshot);
       const cropRatioValue = h264RecordFormat ? h264CropRatioValueFromSnapshot(snapshot) : cropRatioValueFromSnapshot(snapshot);
       const cropRatioEnabled = h264RecordFormat || cropControlsAvailable;
@@ -18159,7 +18180,7 @@ std::string_view webControlPageHtml()
         ? bracketEvOptions[clamp(Math.round(Number(uiState.photo_bracketing_ev || 1) * 3) - 1, 0, 8)] : stillBurstValue);
       if (!state.customIntervalEditing)
         setFormValue("settingsStillTimelapseSelect", stillTimelapseIntervalValue);
-      setFormValue("settingsRecordResolutionSelect", resolutionBaseValue);
+      setFormValue("settingsRecordResolutionSelect", resolutionPillValue);
       const evOptions = [];
       for (let step = -9; step <= 9; step++) {
         const ev = step / 3;
@@ -18583,7 +18604,7 @@ std::string_view webControlPageHtml()
         }
       });
 
-      buildOptionButtons("resolutionOptions", resolutionBaseOptions, resolutionBaseValue, async (value) => {
+      buildOptionButtons("resolutionOptions", resolutionBaseOptions, resolutionPillValue, async (value) => {
         try {
           for (const command of resolutionBaseCommands(snapshot, value))
             await sendCommand(command);

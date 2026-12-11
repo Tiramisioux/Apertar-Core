@@ -3778,10 +3778,9 @@ CaptureSettings sanitizeSettingsForSensor(CaptureSettings settings, SensorFamily
     if (!settings.photoModeEnabled && isProcessedVideoFormat(settings.recordingFormat)) {
         settings.resolution = processedVideoCaptureResolutionForSensor(settings, sensorFamily);
     }
-    if (!settings.photoModeEnabled && isProcessedVideoFormat(settings.recordingFormat)) {
-        settings.rawBitDepth = 10;
-        settings.clearHdr = false;      // ProRes and H.264 are 10-bit by rule
-    }
+    // ProRes and H.264 read the sensor at 10 bits; in Clear HDR at 16, the Clear HDR mode with binned 1920x1080.
+    if (!settings.photoModeEnabled && isProcessedVideoFormat(settings.recordingFormat))
+        settings.rawBitDepth = settings.clearHdr ? 16u : 10u;
 
     if (sensorFamily == SensorFamily::Unknown) {
         enforceLosslessCaptureLimits(settings, sensorFamily);
@@ -3791,7 +3790,7 @@ CaptureSettings sanitizeSettingsForSensor(CaptureSettings settings, SensorFamily
     if (sensorFamily != SensorFamily::Imx585)
         settings.clearHdr = false;      // Clear HDR is an IMX585 feature
     if (!settings.photoModeEnabled && isProcessedVideoFormat(settings.recordingFormat))
-        settings.rawBitDepth = 10;
+        settings.rawBitDepth = settings.clearHdr ? 16u : 10u;
     else
         settings.rawBitDepth = supportedRawBitDepthForSensor(sensorFamily, settings.rawBitDepth, settings.clearHdr);
     // The mono driver offers Clear HDR only at 3840x2160 (12-bit with ccmp, 16-bit as 3840x2200 transport).
@@ -9116,7 +9115,9 @@ private:
         const bool processedYuvMode = !sanitized.photoModeEnabled && isProcessedVideoFormat(sanitized.recordingFormat) && !photoStreamOverride_;
         const bool hardwareH264Mode = processedYuvMode && !proresMode && recordingCapabilities().hardwareH264;
         const bool useDedicatedProcessedStream = processedYuvMode && (proresMode || !h264SingleYuvStream());
-        const bool preferProcessedWithoutRaw = processedYuvMode && !h264KeepRawStream();
+        // Clear HDR keeps the raw stream: libcamera's per-frame CPU passes (byte swap, raw stats) then run on
+        // Core's CPU-cached raw buffers, not on uncached ones (94ac68d: about 4 fps on uncached buffers).
+        const bool preferProcessedWithoutRaw = processedYuvMode && !h264KeepRawStream() && !sanitized.clearHdr;
         const std::array<bool, 2> rawStreamPreference = preferProcessedWithoutRaw
             ? std::array<bool, 2>{ false, true }
             : std::array<bool, 2>{ true, false };
@@ -13516,8 +13517,8 @@ bool CameraController::setClearHdr(bool enabled)
     }
     next = sanitizeSettingsForSensor(next, sensorFamily, (!simulateCamera_ && session_ && session_->monochromeSensor()));
     if (enabled && !next.clearHdr) {
-        // The sanitiser clears it for ProRes/H.264 (10-bit by rule) and for sensors other than the IMX585.
-        setErrorLocked("Clear HDR needs an IMX585 and cDNG or MLV recording.");
+        // The sanitiser clears it for sensors other than the IMX585.
+        setErrorLocked("Clear HDR needs an IMX585.");
         return false;
     }
     if (settings_.clearHdr == next.clearHdr && settings_.rawBitDepth == next.rawBitDepth) {
