@@ -539,6 +539,12 @@ int main()
         check(e585.lines.size() == 1 && e585.lines[0] == 42 &&
               e585.text.find("dtoverlay=imx585,cam0,link-frequency=891000000,cef168\n") != std::string::npos,
               "cef168: imx585 with a lens-node overlay, line 42");
+        const std::string other = "[pi5]\ndtoverlay=imx283,cam0,cef168-other-port\ndtoverlay=imx283,always-on\n";
+        const LensNodeEdit eo = withCef168(other, board5, {"imx283"});
+        check(eo.lines.empty() && eo.text == other, "cef168: a line with cef168-other-port leaves the file as it is");
+        const std::string commented = "[pi5]\n#dtoverlay=imx283,cam0,cef168-other-port\ndtoverlay=imx283,cam0\n";
+        const LensNodeEdit ec = withCef168(commented, board5, {"imx283"});
+        check(ec.lines.size() == 1 && ec.lines[0] == 3, "cef168: a commented cef168-other-port line counts for nothing");
     }
 
     std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "PASSED", g_failed);

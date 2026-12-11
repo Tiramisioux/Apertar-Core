@@ -1253,7 +1253,9 @@ inline const std::vector<std::string> &cef168Sensors()
 
 // Each active line in a section this board reads that loads one of `overlays` (lowercase overlay names: the ones whose
 // installed .dtbo has the cef168 parameter) gets the parameter cef168 (the driver's lens node, lens-focus on the
-// sensor). A line that has it stays as it is; commented lines and the fenced fan block stay too.
+// sensor). A line that has it stays as it is; commented lines and the fenced fan block stay too. An active line with
+// cef168-other-port (imx283: the adapter cabled to the other camera port) places the lens by hand: the text stays as
+// it is, since cef168 beside it would move lens-focus back to the sensor's own bus.
 struct LensNodeEdit {
     std::string text;
     std::vector<size_t> lines;   // 1-based lines that gained the parameter; empty = the text is unchanged
@@ -1263,6 +1265,15 @@ inline LensNodeEdit withCef168(const std::string &text, const Board &board, cons
 {
     const Document doc = parseDocument(text, board);
     LensNodeEdit edit;
+    for (const Line &line : doc.lines) {
+        if (!line.applies || line.comment || line.fenced)
+            continue;
+        const auto overlay = overlayOf(line);
+        if (overlay && hasParam(*overlay, "cef168-other-port")) {
+            edit.text = text;
+            return edit;
+        }
+    }
     for (size_t i = 0; i < doc.lines.size(); ++i) {
         const Line &line = doc.lines[i];
         std::string raw = line.raw;
