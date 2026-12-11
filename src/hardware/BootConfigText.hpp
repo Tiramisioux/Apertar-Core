@@ -518,6 +518,10 @@ struct State {
     // Lines the card's controls or the fan mode may change, commented ones included (line, what: cam0, cam1, i2c, i2s,
     // spi, audio, rp1, display, camera_auto_detect, fan). Every other line is the operator's own.
     std::vector<std::pair<size_t, std::string>> managed;
+    // The Pinefeat CEF168: "same" = on the sensor's connector (cef168, the default), "other" = cabled to the free
+    // connector for its I2C (cef168-other-port on the sensor line). The line that says so, 0 = none.
+    std::string cef168 = "same";
+    size_t cef168Line = 0;
 };
 
 inline bool sectionExists(const Document &doc, const std::string &filter)
@@ -555,6 +559,12 @@ inline State readState(const Document &doc, const Board &board)
                 }
                 camera.sensor = sensorKeyOf(*overlay);
                 camera.line = number;
+                if (hasParam(*overlay, "cef168-other-port")) {
+                    state.cef168 = "other";
+                    state.cef168Line = number;
+                } else if (hasParam(*overlay, "cef168") && !state.cef168Line) {
+                    state.cef168Line = number;
+                }
                 camera.linkText = link.value_or("");
                 camera.linkFrequency = hz;
                 if (link && !hz)
@@ -651,13 +661,21 @@ struct Request {
     std::map<std::string, bool> toggles;                              // i2c, i2s, spi, audio
     std::optional<bool> rp1;
     std::optional<std::string> display;
+    std::optional<std::string> cef168;                                // "same" or "other" (State::cef168)
 };
 
 struct Facts {
     Board board;
     // lowercase names of the *.dtbo files in the overlays folder; nullopt = unknown (not checked)
     std::optional<std::set<std::string>> overlays;
+    // lowercase names of the installed sensor overlays that have the cef168-other-port parameter; nullopt = unknown
+    std::optional<std::set<std::string>> otherPortOverlays;
 };
+
+inline bool otherPortInstalled(const Facts &facts, std::string_view overlay)
+{
+    return !facts.otherPortOverlays || facts.otherPortOverlays->count(lower(overlay)) > 0;
+}
 
 inline bool overlayInstalled(const Facts &facts, std::string_view name)
 {
@@ -827,6 +845,8 @@ inline std::string linkProblem(const Sensor &sensor, const std::string &port, ui
            ". Supported: " + list + ".";
 }
 
+inline const std::vector<std::string> &cef168Sensors();
+
 inline ApplyResult applyRequest(const std::string &text, const Request &request, const Facts &facts)
 {
     using namespace detail;
@@ -857,6 +877,46 @@ inline ApplyResult applyRequest(const std::string &text, const Request &request,
         });
         return last >= 0 ? last : sectionEnd(doc, section);
     }();
+
+    // -- the Pinefeat CEF168: same connector as the sensor (cef168) or the free one (cef168-other-port) ----------------
+    const std::optional<std::string> &lensWant = request.cef168;
+    if (lensWant && *lensWant != "same" && *lensWant != "other")
+        return fail("The lens adapter takes same or other.");
+    if (lensWant && *lensWant == "other") {
+        std::vector<std::pair<std::string, std::string>> withSensor;   // port, sensor key, after this request
+        for (const auto &port : ports) {
+            const auto it = request.sensors.find(port);
+            const std::string key = it != request.sensors.end() ? it->second : result.before.cameras.at(port).sensor;
+            if (key != "none") withSensor.emplace_back(port, key);
+        }
+        if (withSensor.size() != 1)
+            return fail("Lens adapter on the other port: set the sensor of the adapter's port to None, so one port carries the sensor.");
+        const Sensor *sensor = findSensor(withSensor[0].second);
+        const std::string overlay = lower(sensor ? std::string(sensor->overlay) : withSensor[0].second);
+        const std::string label = sensor ? std::string(sensor->label) : withSensor[0].second;
+        const auto &lensSensors = cef168Sensors();
+        if (std::find(lensSensors.begin(), lensSensors.end(), overlay) == lensSensors.end() || !otherPortInstalled(facts, overlay))
+            return fail(label + ": the installed overlay has no cef168-other-port parameter. Install the sensor driver that has it "
+                        "(IMX283: Tiramisioux/imx283-v4l2-driver, cinemate-port).");
+    }
+    // The lens parameters of one sensor line, as asked. A switch back to "same" puts cef168 where cef168-other-port was.
+    const auto lensParams = [&](Overlay &overlay) {
+        const auto &lensSensors = cef168Sensors();
+        if (!lensWant || std::find(lensSensors.begin(), lensSensors.end(), lower(overlay.name)) == lensSensors.end())
+            return;
+        const bool hadOther = hasParam(overlay, "cef168-other-port");
+        const auto drop = [&](std::string_view param) {
+            overlay.params.erase(std::remove_if(overlay.params.begin(), overlay.params.end(),
+                                                [&](const std::string &p) { return lower(p) == param; }), overlay.params.end());
+        };
+        drop("cef168-other-port");
+        if (*lensWant == "other") {
+            drop("cef168");
+            overlay.params.push_back("cef168-other-port");
+        } else if (hadOther && !hasParam(overlay, "cef168")) {
+            overlay.params.push_back("cef168");
+        }
+    };
 
     std::map<std::string, std::optional<std::optional<uint64_t>>> wantLinks;   // port -> (touch?) -> Hz or default
     bool anySensor = false;
@@ -959,6 +1019,7 @@ inline ApplyResult applyRequest(const std::string &text, const Request &request,
                 overlay.params.erase(linkAt);
             }
         }
+        lensParams(overlay);
         if (fresh) {
             if (cameraAnchor >= 0) edit.insertAfter(cameraAnchor, "dtoverlay=" + overlayText(overlay));
             else edit.appendSection("[all]", "dtoverlay=" + overlayText(overlay));
@@ -969,6 +1030,19 @@ inline ApplyResult applyRequest(const std::string &text, const Request &request,
             edit.set(index, raw);
         }
     }
+    // The lens choice on a sensor line of a port the request leaves as it is.
+    if (lensWant)
+        for (const auto &port : ports) {
+            const CameraPort &camera = result.before.cameras.at(port);
+            if (request.sensors.count(port) || !camera.line) continue;
+            const size_t index = camera.line - 1;
+            const auto current = overlayOf(edit.currentLine(index));
+            if (!current) continue;
+            Overlay overlay = *current;
+            lensParams(overlay);
+            if (overlay.params != current->params)
+                edit.set(index, withValue(edit.current(index), overlayText(overlay)));
+        }
     // The Apertar file names its sensors, so the firmware must not probe for one on its own as well.
     if (anySensor && result.before.cameraAutoDetect && *result.before.cameraAutoDetect != 0 && result.before.cameraAutoDetectLine)
         edit.set(result.before.cameraAutoDetectLine - 1, withValue(edit.current(result.before.cameraAutoDetectLine - 1), "0"));
@@ -1354,6 +1428,7 @@ inline std::string stateJson(const State &state, const Facts &facts)
     out += "],\"lines\":[";
     for (size_t i = 0; i < state.displayLines.size(); ++i) out += (i ? "," : "") + std::to_string(state.displayLines[i]);
     out += "]}";
+    out += ",\"cef168\":{\"placement\":" + jsonString(state.cef168) + ",\"line\":" + std::to_string(state.cef168Line) + "}";
     out += ",\"camera_auto_detect\":" + (state.cameraAutoDetect ? std::to_string(*state.cameraAutoDetect) : std::string("null"));
     out += ",\"candidates\":{";
     first = true;
@@ -1372,7 +1447,15 @@ inline std::string stateJson(const State &state, const Facts &facts)
         const Sensor &sensor = sensors()[i];
         out += std::string(i ? "," : "") + "{\"key\":" + jsonString(sensor.key) + ",\"label\":" + jsonString(sensor.label) +
                ",\"overlay\":" + jsonString(sensor.overlay) + ",\"installed\":" +
-               (facts.overlays ? (overlayInstalled(facts, sensor.overlay) ? "true" : "false") : "null") + ",\"link\":";
+               (facts.overlays ? (overlayInstalled(facts, sensor.overlay) ? "true" : "false") : "null");
+        {
+            // lens: its overlay has a cef168 lens node; lens_other_port: the installed one has cef168-other-port
+            const auto &lensSensors = cef168Sensors();
+            const bool lensNode = std::find(lensSensors.begin(), lensSensors.end(), std::string(sensor.overlay)) != lensSensors.end();
+            out += ",\"lens\":" + std::string(lensNode ? "true" : "false") + ",\"lens_other_port\":" +
+                   (!lensNode ? "false" : !facts.otherPortOverlays ? "null" : (otherPortInstalled(facts, sensor.overlay) ? "true" : "false"));
+        }
+        out += ",\"link\":";
         if (!sensor.defaultHz) {
             out += "null}";
             continue;

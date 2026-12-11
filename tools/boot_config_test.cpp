@@ -100,7 +100,7 @@ dtoverlay=rp1-clk-333mhz
 static Board pi5() { return boardFromDeviceTree(std::string("raspberrypi,5-model-b\0brcm,bcm2712\0", 35), "Raspberry Pi 5 Model B Rev 1.0"); }
 static Board pi4() { return boardFromDeviceTree(std::string("raspberrypi,4-model-b\0brcm,bcm2711\0", 35), "Raspberry Pi 4 Model B Rev 1.4"); }
 
-static Facts facts(const Board &board) { return Facts{board, std::nullopt}; }
+static Facts facts(const Board &board) { return Facts{board, std::nullopt, std::nullopt}; }
 
 // A request that keeps everything as the file has it.
 static Request same(const State &s)
@@ -244,7 +244,7 @@ int main()
     {
         Request q = same(s);
         q.sensors["cam0"] = "imx577";
-        Facts f{board5, std::set<std::string>{"imx477", "imx585", "imx294", "rp1-clk-333mhz"}};
+        Facts f{board5, std::set<std::string>{"imx477", "imx585", "imx294", "rp1-clk-333mhz"}, std::nullopt};
         const auto missing = applyRequest(kApertar, q, f);
         check(!missing.ok && missing.error.find("imx577.dtbo") != std::string::npos, "imx577 without its overlay is refused");
         f.overlays->insert("imx577");
@@ -335,7 +335,7 @@ int main()
         check(r.ok && lineOf(r.text, 65) == "#dtoverlay=rp1-clk-333mhz", "RP1 off: line 65 commented");
         Request on = same(r.after);
         on.rp1 = true;
-        const auto missing = applyRequest(r.text, on, Facts{board5, std::set<std::string>{"imx585"}});
+        const auto missing = applyRequest(r.text, on, Facts{board5, std::set<std::string>{"imx585"}, std::nullopt});
         check(!missing.ok && missing.error.find("rp1-clk-333mhz.dtbo") != std::string::npos, "RP1 on without the overlay is refused");
         const auto again = applyRequest(r.text, on, facts(board5));
         check(again.ok && again.text == kApertar, "RP1 on again: the original bytes");
@@ -545,6 +545,56 @@ int main()
         const std::string commented = "[pi5]\n#dtoverlay=imx283,cam0,cef168-other-port\ndtoverlay=imx283,cam0\n";
         const LensNodeEdit ec = withCef168(commented, board5, {"imx283"});
         check(ec.lines.size() == 1 && ec.lines[0] == 3, "cef168: a commented cef168-other-port line counts for nothing");
+    }
+
+    // ---- the card's Pinefeat CEF168 row: same connector as the sensor, or the free one ----
+    {
+        const Board cm5 = boardFromDeviceTree(std::string("raspberrypi,5-compute-module\0brcm,bcm2712\0", 42),
+                                              "Raspberry Pi Compute Module 5 Lite Rev 1.0");
+        std::string pf = kApertar;
+        const std::string cam0Line = "\ndtoverlay=imx585,cam0,link-frequency=891000000\n";
+        pf.replace(pf.find(cam0Line), cam0Line.size(), "\ndtoverlay=imx283,cam0,cef168\ndtoverlay=imx283,always-on\n");
+        const State s = readState(parseDocument(pf, cm5), cm5);
+        check(s.cef168 == "same" && s.cef168Line == 42, "CEF168: same connector by default, cef168 on line 42");
+        Request keep = same(s);
+        keep.cef168 = "same";
+        const auto k = applyRequest(pf, keep, facts(cm5));
+        check(k.ok && k.changes.empty() && k.text == pf, "CEF168: same on a same file keeps the bytes");
+
+        Request q = same(s);
+        q.cef168 = "other";
+        const auto both = applyRequest(pf, q, facts(cm5));
+        check(!both.ok && both.error.find("None") != std::string::npos, "CEF168 other port, a sensor on both ports: refused, says None");
+        q.sensors["cam1"] = "none";
+        const auto r = applyRequest(pf, q, facts(cm5));
+        check(r.ok && lineOf(r.text, 42) == "dtoverlay=imx283,cam0,cef168-other-port" && lineOf(r.text, 43) == "#dtoverlay=imx283,always-on" &&
+              r.after.cef168 == "other" && r.after.cef168Line == 42,
+              "CEF168 other port: cef168 becomes cef168-other-port on line 42, the cam1 line is commented out");
+        check(stateJson(r.after, facts(cm5)).find("\"cef168\":{\"placement\":\"other\",\"line\":42}") != std::string::npos,
+              "CEF168: JSON placement other, line 42");
+        Request back = same(r.after);
+        back.cef168 = "same";
+        const auto b = applyRequest(r.text, back, facts(cm5));
+        check(b.ok && lineOf(b.text, 42) == "dtoverlay=imx283,cam0,cef168" && b.after.cef168 == "same",
+              "CEF168 back to same: cef168 where cef168-other-port was");
+
+        const Facts without{cm5, std::nullopt, std::set<std::string>{}};
+        const auto refused = applyRequest(pf, q, without);
+        check(!refused.ok && refused.error.find("cef168-other-port") != std::string::npos,
+              "CEF168 other port with an overlay that lacks the parameter: refused");
+        const Facts with{cm5, std::nullopt, std::set<std::string>{"imx283"}};
+        check(applyRequest(pf, q, with).ok, "CEF168 other port with the parameter in the installed imx283 overlay");
+        const std::string json = stateJson(s, with);
+        const size_t at283 = json.find("{\"key\":\"imx283\"");
+        const size_t at477 = json.find("{\"key\":\"imx477\"");
+        const size_t at294 = json.find("{\"key\":\"imx294\"");
+        check(at283 != std::string::npos && json.find("\"lens_other_port\":true", at283) < json.find("\"link\"", at283) &&
+              json.find("\"lens_other_port\":false", at477) < json.find("\"link\"", at477) &&
+              json.find("\"lens_other_port\":false", at294) != std::string::npos,
+              "CEF168: lens_other_port true for the IMX283, false for the IMX477 overlay without it and the IMX294");
+        Request bad = same(s);
+        bad.cef168 = "left";
+        check(!applyRequest(pf, bad, facts(cm5)).ok, "CEF168: a value other than same or other is refused");
     }
 
     std::printf("%s (%d failed)\n", g_failed ? "FAILED" : "PASSED", g_failed);

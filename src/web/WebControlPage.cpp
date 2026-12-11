@@ -7202,7 +7202,7 @@ std::string_view webControlPageHtml()
               </div>
             </div>
 
-            <div class="settings-card" id="settingsBootConfigCard" data-search="boot config config.txt firmware sensor camera overlay dtoverlay imx477 imx577 imx585 imx294 imx283 oneincheye mono link frequency csi lane rp1 overclock clock i2c i2s spi audio dpi display waveshare hyperpixel hdmi reboot">
+            <div class="settings-card" id="settingsBootConfigCard" data-search="boot config config.txt firmware sensor camera overlay dtoverlay imx477 imx577 imx585 imx294 imx283 oneincheye pinefeat cef168 lens adapter mono link frequency csi lane rp1 overclock clock i2c i2s spi audio dpi display waveshare hyperpixel hdmi reboot">
               <div class="settings-card-head">
                 <div>
                   <h3 class="settings-card-title">Boot Config</h3>
@@ -7236,6 +7236,11 @@ std::string_view webControlPageHtml()
                   <span class="subtle-note" id="bootConfigCam1LinkNote">CSI-2 lane rate: sets the frame-rate ceiling.</span>
                 </div>
                 <span class="subtle-note hidden" id="bootConfigCam1DualNote">CAM1 runs its own Core. Its picture is in Monitoring; its ties and the shooting mode are in the Dual Sensor card, after this one; its own settings are on the camera and recording panels (Settings for: CAM1).</span>
+                <div class="field-stack hidden" id="bootConfigLensField">
+                  <span class="input-label">Pinefeat CEF168</span>
+                  <div class="pill-grid two-col" id="bootConfigLensOptions"></div>
+                  <span class="subtle-note" id="bootConfigLensNote"></span>
+                </div>
                 <div class="field-stack" id="bootConfigRp1Field">
                   <span class="input-label">RP1 overclock</span>
                   <div class="pill-grid two-col" id="bootConfigRp1Options"></div>
@@ -22705,7 +22710,30 @@ std::string_view webControlPageHtml()
       BOOT_CONFIG_TOGGLES.forEach(([key]) => {
         form.toggles[key] = !!(bootState.toggles && bootState.toggles[key] && bootState.toggles[key].on);
       });
+      form.cef168 = (bootState.cef168 && bootState.cef168.placement) === "other" ? "other" : "same";
       return form;
+    }
+
+    // The Pinefeat CEF168 row: shown while a port carries a sensor whose overlay has the lens node. "same" = the
+    // adapter on the sensor's connector (cef168), "other" = on the free connector for its I2C (cef168-other-port).
+    function bootConfigLensSensors(form) {
+      return bootConfigPorts().filter((port) => form.sensors[port] !== "none")
+        .map((port) => ({ port, info: bootConfigSensorInfo(form.sensors[port]) }));
+    }
+
+    function bootConfigLensShown(form) {
+      return bootConfigLensSensors(form).some((entry) => entry.info && entry.info.lens);
+    }
+
+    // Why "Other port" cannot be chosen now ("" = it can).
+    function bootConfigLensOtherWhy(form) {
+      const withSensor = bootConfigLensSensors(form);
+      if (withSensor.length !== 1 || bootConfigPorts().length < 2)
+        return "Other port: set the sensor of the adapter's port to None.";
+      const info = withSensor[0].info;
+      if (!info || !info.lens || info.lens_other_port === false)
+        return "Other port: install the sensor driver whose overlay has cef168-other-port (IMX283: cinemate-port).";
+      return "";
     }
 
     function bootConfigState() {
@@ -22792,7 +22820,8 @@ std::string_view webControlPageHtml()
       }
       if (BOOT_CONFIG_TOGGLES.some(([key]) => form.toggles[key] !== loaded.toggles[key]))
         return true;
-      return (bootConfigRp1Available() && form.rp1 !== loaded.rp1) || form.display !== loaded.display;
+      return (bootConfigRp1Available() && form.rp1 !== loaded.rp1) || form.display !== loaded.display
+        || (bootConfigLensShown(form) && form.cef168 !== loaded.cef168);
     }
 
     function bootConfigBusy() {
@@ -22812,6 +22841,8 @@ std::string_view webControlPageHtml()
       if (bootConfigRp1Available())
         body.rp1 = form.rp1;
       body.display = form.display;
+      if (bootConfigLensShown(form))
+        body.cef168 = form.cef168;
       if (bootConfig.text !== null)
         body.text = bootConfig.text;
       return Object.assign(body, extra || {});
@@ -23621,6 +23652,26 @@ std::string_view webControlPageHtml()
         buildOptionButtons(containerId, [{ value: "Off", enabled: !disabled }, { value: "On", enabled: !disabled }], onOff(on), (value) => onChange(value === "On"));
       };
       const locked = !editable || bootConfigBusy();
+      const lensShown = bootConfigLensShown(form);
+      document.getElementById("bootConfigLensField").classList.toggle("hidden", !lensShown);
+      if (lensShown) {
+        const otherWhy = bootConfigLensOtherWhy(form);
+        if (form.cef168 === "other" && otherWhy && loaded.cef168 !== "other")
+          form.cef168 = "same";
+        buildOptionButtons("bootConfigLensOptions", [
+          { value: "same", label: "Same port as the camera", enabled: !locked },
+          { value: "other", label: "Other port", enabled: !locked && (!otherWhy || form.cef168 === "other") },
+        ], form.cef168, (value) => { form.cef168 = value; bootConfigChanged(); });
+        const sensorPort = (bootConfigLensSensors(form).find((entry) => entry.info && entry.info.lens) || {}).port || "cam0";
+        const freePort = bootConfigPorts().find((port) => port !== sensorPort) || "cam1";
+        const lensLine = bootState.cef168 && bootState.cef168.line ? " (line " + bootState.cef168.line + ")" : "";
+        setText("bootConfigLensNote", form.cef168 === "other"
+          ? "The adapter is on " + freePort.toUpperCase() + " for its I²C, the sensor on " + sensorPort.toUpperCase()
+            + ": cef168-other-port on the sensor line" + lensLine + ". " + freePort.toUpperCase() + " stays powered."
+            + (otherWhy ? " " + otherWhy : "")
+          : "The adapter is on the sensor's connector: cef168 on the sensor line" + lensLine
+            + ". Core adds it at start when the lens driver is installed." + (otherWhy ? " " + otherWhy : ""));
+      }
       document.getElementById("bootConfigRp1Field").classList.toggle("hidden", !bootConfigRp1Available());
       pill("bootConfigRp1Options", form.rp1, (on) => { form.rp1 = on; bootConfigChanged(); }, locked);
       const rp1 = bootState.rp1 || {};

@@ -3825,6 +3825,19 @@ bootconf::Facts bootConfigFacts()
     for (const auto &entry : std::filesystem::directory_iterator(bootConfigPath().parent_path() / "overlays", ec))
         if (entry.path().extension() == ".dtbo")
             names.insert(bootconf::lower(entry.path().stem().string()));
+    // The sensor overlays whose installed .dtbo has the cef168-other-port parameter (its name is in the strings block).
+    if (!names.empty()) {
+        std::set<std::string> otherPort;
+        for (const std::string &name : bootconf::cef168Sensors()) {
+            if (!names.count(name))
+                continue;
+            std::ifstream dtbo(bootConfigPath().parent_path() / "overlays" / (name + ".dtbo"), std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(dtbo)), std::istreambuf_iterator<char>());
+            if (bytes.find("cef168-other-port") != std::string::npos)
+                otherPort.insert(name);
+        }
+        facts.otherPortOverlays = std::move(otherPort);
+    }
     if (!names.empty())
         facts.overlays = std::move(names);
     return facts;
@@ -3861,7 +3874,8 @@ std::optional<bool> boolFieldValue(const std::string &value)
 }
 
 // Fields: cam0_sensor, cam1_sensor, cam0_link_frequency, cam1_link_frequency (Hz or null), i2c, i2s, spi, audio, rp1,
-// display. A field left out is left as config.txt has it. (text, the hand-edited file, is read by bootConfigSet.)
+// display, cef168 (same or other: the Pinefeat on the sensor's connector or the free one). A field left out is left
+// as config.txt has it. (text, the hand-edited file, is read by bootConfigSet.)
 bool bootConfigRequestFrom(const ControlCommand &command, bootconf::Request *request, std::string *error)
 {
     for (const std::string port : {"cam0", "cam1"}) {
@@ -3898,6 +3912,8 @@ bool bootConfigRequestFrom(const ControlCommand &command, bootconf::Request *req
     }
     if (const auto display = command.string("display"))
         request->display = *display;
+    if (const auto lens = command.string("cef168"))
+        request->cef168 = *lens;
     return true;
 }
 
