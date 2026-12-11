@@ -9199,9 +9199,18 @@ std::string_view webControlPageHtml()
         || (server.resolutions || []).find((entry) => ladderKey(entry) === key) || null;
     }
 
-    // The sensor window narrower than the readout area: a real crop-in.
+    // A side within 1 % of the readout area counts as full (3×3 binning reads 5460 of 5472 columns).
+    function ladderSideFull(size, areaSize) {
+      return size >= areaSize * 0.99;
+    }
+
+    // A crop-in: the sensor window is smaller than the readout area in width and in height. A window on
+    // the full width or the full height is a frame-shape crop (rows or columns skipped), not a crop-in.
     function ladderCropIn(info) {
-      return !!info && Number(info.window_w) > 0 && Number(info.window_w) < ladderCropAreaFor().width;
+      if (!info || !(Number(info.window_w) > 0) || !(Number(info.window_h) > 0))
+        return false;
+      const area = ladderCropAreaFor();
+      return !ladderSideFull(Number(info.window_w), area.width) && !ladderSideFull(Number(info.window_h), area.height);
     }
 
     function ladderClassName(mode) {  // "Clear HDR", "", "2×2 binned" (1.6.0 names no class for a plain mode)
@@ -9272,8 +9281,10 @@ std::string_view webControlPageHtml()
       const width = Math.min(area.width, known ? Number(info.window_w) : mode.width * binning);
       const height = Math.min(area.height, known ? Number(info.window_h) : mode.height * binning);
       const rect = { x: (area.width - width) / 2, y: (area.height - height) / 2, width, height };
-      const cropIn = width < area.width;
-      const whole = width >= area.width && height >= area.height;
+      const fullWidth = ladderSideFull(width, area.width);
+      const fullHeight = ladderSideFull(height, area.height);
+      const whole = fullWidth && fullHeight;
+      const cropIn = !fullWidth && !fullHeight;   // a frame-shape crop keeps one full side
       const binned = binning >= 2;
       const bin = binning + "×" + binning;   // the mode's own binning: 2×2, 3×3, …
       const read = width + "×" + height + " of " + area.width + "×" + area.height;
@@ -9282,8 +9293,10 @@ std::string_view webControlPageHtml()
         ? "Crop in: reads " + read + ", " + Math.round((1 - width / area.width) * 100) + "% of the width cut off" + (binned ? ", then binned " + bin : "") + "."
         : (whole
           ? (binned ? "Whole sensor area, binned " + bin + " to " + ladderSizeText(mode) + "." : "Whole sensor area.")
-          : "Full sensor width, " + ladderAspectText(mode) + " (top and bottom rows skipped)" + binnedTo + ".");
-      const title = (cropIn ? "Crop in " : (whole ? "Full sensor area " : "Full width ")) + read
+          : (fullWidth
+            ? "Full sensor width, " + ladderAspectText(mode) + " (top and bottom rows skipped)" + binnedTo + "."
+            : "Full sensor height, " + ladderAspectText(mode) + " (left and right columns skipped)" + binnedTo + "."));
+      const title = (cropIn ? "Crop in " : (whole ? "Full sensor area " : (fullWidth ? "Full width " : "Full height "))) + read
         + (binned ? " (" + bin + " readout, output " + ladderSizeText(mode) + ")" : "");
       return { area, rect, cropIn, whole, desc, title };
     }
