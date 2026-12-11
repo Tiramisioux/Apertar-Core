@@ -10046,6 +10046,9 @@ std::string_view webControlPageHtml()
       const server = state.ladderServer;
       const pool = server && Array.isArray(server.pool) ? server.pool : [];
       const enabled = server && Array.isArray(server.resolutions) ? server.resolutions : [];
+      // Core's activated modes in every frame shape (the steps are the running shape's); an older Core has none.
+      const activated = server && Array.isArray(server.activated) ? server.activated : [];
+      const isActivated = (entry) => enabled.some((rung) => ladderKey(rung) === ladderKey(entry)) || activated.includes(ladderKey(entry));
       const shown = modesSnapshot();
       const sensor = (sensorNameLower(shown) || "sensor").toUpperCase();
       setText("settingsSensorModesCopy", !server ? (state.ladderError || "Waiting for Core.")
@@ -10094,7 +10097,7 @@ std::string_view webControlPageHtml()
           .sort(ladderQualityCompare);
         if (entries.length === 0)
           return;
-        const onLadder = entries.filter((entry) => enabled.some((rung) => ladderKey(rung) === ladderKey(entry))).length;
+        const onLadder = entries.filter(isActivated).length;
         const open = state.ladderOpen[groupKey] === true;
         const wrapper = createDomElement("div", "field-stack");
         const head = createDomElement("button", "ladder-group-head");
@@ -10111,7 +10114,7 @@ std::string_view webControlPageHtml()
         wrapper.appendChild(head);
         if (open) {
           const list = createDomElement("div", "ladder-pool");
-          entries.forEach((entry) => list.appendChild(createSensorModeTile(entry, enabled)));
+          entries.forEach((entry) => list.appendChild(createSensorModeTile(entry, enabled, activated)));
           wrapper.appendChild(list);
         }
         groups.appendChild(wrapper);
@@ -10120,17 +10123,19 @@ std::string_view webControlPageHtml()
 
     // A tile: Active (white) when Dynamic resolution may use the mode, else Activate (grey). A press sends one
     // enable_mode or disable_mode; Core rebuilds the steps and the running mode follows between takes.
-    function createSensorModeTile(entry, enabled) {
+    function createSensorModeTile(entry, enabled, activated) {
       const mode = { width: Number(entry.width), height: Number(entry.height), bits: Number(entry.bits), clear_hdr: entry.clear_hdr === true };
       const name = ladderModeName(mode);
-      const index = enabled.findIndex((rung) => ladderKey(rung) === ladderKey(mode));
+      // A step now (the running frame shape), or activated for another frame shape: both are Active.
+      const onSteps = enabled.some((rung) => ladderKey(rung) === ladderKey(mode));
+      const active = onSteps || (Array.isArray(activated) && activated.includes(ladderKey(mode)));
       const ceiling = Number(entry.ceilings && entry.ceilings.none) || 0;
       const crop = ladderCrop(mode);
       const locked = !!(state.snapshot && state.snapshot.recording) || state.ladderSaving;
-      const why = index >= 0 ? ""
+      const why = active ? ""
         : (state.snapshot && state.snapshot.recording ? "Stop recording to change the enabled resolutions."
           : ceiling <= 0 ? (entry.usable === false ? "Needs another recording format." : "Not a mode Core can record.") : "");
-      const item = createDomElement("div", "ladder-pool-item" + (index >= 0 ? "" : " inactive"));
+      const item = createDomElement("div", "ladder-pool-item" + (active ? "" : " inactive"));
       const frame = fillCropFrame(createDomElement("div", "crop-frame small"), crop);
       frame.setAttribute("aria-hidden", "true");
       item.appendChild(frame);
@@ -10155,9 +10160,12 @@ std::string_view webControlPageHtml()
       text.appendChild(meta);
       if (why)
         text.appendChild(createDomElement("div", "ladder-pool-why", why));
+      if (active && !onSteps)
+        text.appendChild(createDomElement("div", "ladder-pool-why",
+          "Dynamic resolution uses it while the camera runs " + ladderAspectText(mode) + "."));
       item.appendChild(text);
-      if (index >= 0) {
-        // Enabled: a white Active button; pressing it takes the mode out of the steps.
+      if (active) {
+        // Enabled: a white Active button; pressing it takes the mode out of the saved list (every frame shape).
         const actions = createDomElement("div", "ladder-pool-actions");
         const remove = createDomElement("button", "ladder-add active", "Active");
         remove.type = "button";

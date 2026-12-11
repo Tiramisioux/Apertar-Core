@@ -336,7 +336,8 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
                           const std::vector<StepInfo> &info, const std::vector<PoolEntry> &pool,
                           const std::vector<std::string> &errors, const std::vector<std::string> &warnings,
                           const std::vector<Lever> &levers = {}, unsigned targetMinutes = 25,
-                          const std::string &recordFormat = "cdng", const std::string &recordFormatLabel = "cDNG")
+                          const std::string &recordFormat = "cdng", const std::string &recordFormatLabel = "cDNG",
+                          const std::vector<std::string> &activated = {})
 {
     const auto quote = [](const std::string &t) {  // labels and messages come from this file: ASCII
         std::string out = "\"";
@@ -379,6 +380,7 @@ inline std::string toJson(const Ladder &l, const std::vector<RungState> &s, int 
         ",\"order\":" + (l.manualOrder ? "\"manual\"" : "\"auto\"") +
         ",\"record_format\":" + quote(recordFormat) + ",\"record_format_label\":" + quote(recordFormatLabel) +
         ",\"resolutions_text\":" + quote(modesText(l.rungs)) +
+        ",\"activated\":" + list(activated) +
         ",\"aspects\":" + list(l.aspects) +
         ",\"ceiling\":" + number(top) + ",\"running_resolution\":" + std::to_string(running + 1) +
         ",\"resolutions\":[";

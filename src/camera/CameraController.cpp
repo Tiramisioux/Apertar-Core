@@ -12742,8 +12742,16 @@ std::string CameraController::modeLadderJsonLocked(const ladder::Ladder &draft, 
     std::vector<ladder::Lever> leverList;
     for (const auto &entry : levers)
         leverList.push_back(entry.first);
+    // The modes Dynamic resolution may use on this sensor in every frame shape (the steps above are the running
+    // shape's): the card's Activated sensor modes marks these Active.
+    std::vector<std::string> activated;
+    for (const ladder::Rung &rung : enabledModesLocked(draft)) {
+        const std::string key = ladder::modeKey(rung);
+        if (std::find(activated.begin(), activated.end(), key) == activated.end())
+            activated.push_back(key);
+    }
     return ladder::toJson(shown, states, running, info, pool, errors, allWarnings, leverList, sustained::kTargetMinutes,
-                          recordFormatName(settings_), recordFormatLabel(settings_));
+                          recordFormatName(settings_), recordFormatLabel(settings_), activated);
 }
 
 std::string CameraController::modeLadderJson() const
