@@ -1663,7 +1663,7 @@ std::string_view webControlPageHtml()
       position: relative;
       flex: 0 0 auto;
       width: 78px;
-      height: 44px;     /* 16:9, the sensor area (3840x2160) the window is drawn in */
+      height: 44px;     /* the width follows the sensor area (fillCropFrame: aspect-ratio from the pool) */
       border: 1px solid #8a8a8a;
       background: #131210;
       overflow: hidden;
@@ -9018,9 +9018,17 @@ std::string_view webControlPageHtml()
       { value: "h264", label: "H.264" },
     ];
     const ladderCropArea = { width: 3840, height: 2160 };
-    // The readout area a crop is measured against: the IMX283's is its 5472-wide active area.
+    // The readout area a crop is measured against, for any sensor: the largest sensor window in the probe's pool
+    // (window_w / window_h are sensor pixels, binned modes included). Before the pool arrives: 3840x2160.
     function ladderCropAreaFor() {
-      return sensorNameLower(modesSnapshot()).indexOf("imx283") !== -1 ? { width: 5472, height: 3648 } : ladderCropArea;
+      const pool = state.ladderServer && Array.isArray(state.ladderServer.pool) ? state.ladderServer.pool : [];
+      let width = 0;
+      let height = 0;
+      pool.forEach((entry) => {
+        width = Math.max(width, Number(entry.window_w) || 0);
+        height = Math.max(height, Number(entry.window_h) || 0);
+      });
+      return width > 0 && height > 0 ? { width, height } : ladderCropArea;
     }
     const ladderGroups = [["chdr", "4K Clear HDR"], ["4k", "4K"], ["crop", "4K crops"], ["2k", "HD binned"]];
     // The IMX283's groups (design §5.3): by binning, the 1x1 readout split into the full frame and its windows.
@@ -9267,20 +9275,25 @@ std::string_view webControlPageHtml()
       const cropIn = width < area.width;
       const whole = width >= area.width && height >= area.height;
       const binned = binning >= 2;
+      const bin = binning + "×" + binning;   // the mode's own binning: 2×2, 3×3, …
       const read = width + "×" + height + " of " + area.width + "×" + area.height;
-      const binnedTo = binned ? ", binned 2×2 to " + ladderSizeText(mode) : "";
+      const binnedTo = binned ? ", binned " + bin + " to " + ladderSizeText(mode) : "";
       const desc = cropIn
-        ? "Crop in: reads " + read + ", " + Math.round((1 - width / area.width) * 100) + "% of the width cut off" + (binned ? ", then binned 2×2" : "") + "."
+        ? "Crop in: reads " + read + ", " + Math.round((1 - width / area.width) * 100) + "% of the width cut off" + (binned ? ", then binned " + bin : "") + "."
         : (whole
-          ? (binned ? "Whole sensor area, binned 2×2 to " + ladderSizeText(mode) + "." : "Whole sensor area.")
+          ? (binned ? "Whole sensor area, binned " + bin + " to " + ladderSizeText(mode) + "." : "Whole sensor area.")
           : "Full sensor width, " + ladderAspectText(mode) + " (top and bottom rows skipped)" + binnedTo + ".");
       const title = (cropIn ? "Crop in " : (whole ? "Full sensor area " : "Full width ")) + read
-        + (binned ? " (2×2 readout, output " + ladderSizeText(mode) + ")" : "");
+        + (binned ? " (" + bin + " readout, output " + ladderSizeText(mode) + ")" : "");
       return { area, rect, cropIn, whole, desc, title };
     }
 
     function fillCropFrame(frame, crop) {
       frame.innerHTML = "";
+      // The frame takes the sensor area's shape (IMX585 3840x2160 = 16:9, IMX283 5472x3648 = 3:2): the CSS height
+      // stays, the width follows, so a crop's proportions to the sensor read true.
+      frame.style.width = "auto";
+      frame.style.aspectRatio = crop.area.width + " / " + crop.area.height;
       const windowBox = createDomElement("div", "crop-window" + (crop.whole ? " whole" : ""));
       windowBox.style.left = (crop.rect.x / crop.area.width * 100) + "%";
       windowBox.style.top = (crop.rect.y / crop.area.height * 100) + "%";
