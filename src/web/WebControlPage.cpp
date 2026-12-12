@@ -6059,32 +6059,6 @@ std::string_view webControlPageHtml()
               </div>
             </div>
 
-            <div class="settings-card" data-dual-tie="resolution">
-              <div class="settings-card-head">
-                <div>
-                  <h3 class="settings-card-title">Autofocus</h3>
-                  <p class="settings-card-copy">Lens focus mode, range, speed, and metering window.</p>
-                </div>
-                <div class="online-pill" id="settingsAutofocusValue">Continuous</div>
-              </div>
-              <section class="select-block">
-                <div class="select-topline"><span>Mode</span></div>
-                <div class="pill-grid" id="settingsAutofocusModeOptions"></div>
-              </section>
-              <section class="select-block">
-                <div class="select-topline"><span>Range</span></div>
-                <div class="pill-grid" id="settingsAutofocusRangeOptions"></div>
-              </section>
-              <section class="select-block">
-                <div class="select-topline"><span>Speed</span></div>
-                <div class="pill-grid" id="settingsAutofocusSpeedOptions"></div>
-              </section>
-              <section class="select-block">
-                <div class="select-topline"><span>Window</span></div>
-                <div class="pill-grid" id="settingsAutofocusWindowOptions"></div>
-              </section>
-            </div>
-
             <div class="settings-card">
               <div class="settings-card-head">
                 <div>
@@ -7512,6 +7486,32 @@ std::string_view webControlPageHtml()
               </div>
             </div>
 
+            <div class="settings-card" data-dual-tie="resolution">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Autofocus</h3>
+                  <p class="settings-card-copy">Lens focus mode, range, speed, and metering window.</p>
+                </div>
+                <div class="online-pill" id="settingsAutofocusValue">Continuous</div>
+              </div>
+              <section class="select-block">
+                <div class="select-topline"><span>Mode</span></div>
+                <div class="pill-grid" id="settingsAutofocusModeOptions"></div>
+              </section>
+              <section class="select-block">
+                <div class="select-topline"><span>Range</span></div>
+                <div class="pill-grid" id="settingsAutofocusRangeOptions"></div>
+              </section>
+              <section class="select-block">
+                <div class="select-topline"><span>Speed</span></div>
+                <div class="pill-grid" id="settingsAutofocusSpeedOptions"></div>
+              </section>
+              <section class="select-block">
+                <div class="select-topline"><span>Window</span></div>
+                <div class="pill-grid" id="settingsAutofocusWindowOptions"></div>
+              </section>
+            </div>
+
             <div class="settings-card" data-search="calibrate calibration focus range moving time">
               <div class="settings-card-head">
                 <div>
@@ -7950,7 +7950,7 @@ std::string_view webControlPageHtml()
       soundRecorder: { title: "Sound Recorder", section: "Record" },
       format: { title: "Format", section: "Record" },
       gyroData: { title: "Gyro Data", section: "Record" },
-      autofocus: { title: "Autofocus", section: "Record" },
+      autofocus: { title: "Autofocus", section: "Lens" },
       timecode: { title: "Timecode", section: "Record" },
       audioOptions: { title: "Audio", section: "Audio" },
       levels: { title: "Levels", section: "Audio" },
@@ -24473,7 +24473,7 @@ std::string_view webControlPageHtml()
       document.getElementById("lensFocusFarButton").disabled = focusOff;
       document.getElementById("lensAutofocusButton").disabled = focusOff || lens.af_mode === "continuous";
       lensSetText("lensFocusNote", focusReason);
-      lensSetText("lensAfNote", "Autofocus mode: " + (lens.af_mode || "manual") + ". Change it in Record, Autofocus. " +
+      lensSetText("lensAfNote", "Autofocus mode: " + (lens.af_mode || "manual") + ". Set it in Autofocus, below. " +
         (lens.af_mode === "continuous" ? "Continuous follows the scene." : "Focus once runs one autofocus scan, then the lens holds.") +
         " With a calibrated lens Core adds rpi.af to the tuning file at the camera start.");
 
