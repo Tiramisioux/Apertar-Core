@@ -60,6 +60,8 @@ private:
         std::string pressDouble;
         std::string pressTriple;
         std::string pressHold;
+        std::string heldClockwise;          // encoderN_held_cw, _held_ccw: turned while the push is held
+        std::string heldCounterClockwise;
         bool invertDirection = false;
         int stepsPerEvent = 4;
         int index = -1;
@@ -95,6 +97,8 @@ private:
         bool heldAtStart = false; // read pressed at start without it: counted from its release
         std::string seenKey;      // section|base for Listen; gestures add their suffix
         std::string pressSuffix;  // "" for dN, "_press" for an encoder push
+        bool deferPress = false;  // the push of an encoder with held turns: Press runs on release, when it did not turn
+        bool pressPending = false;
         std::chrono::steady_clock::time_point observedChangedAt{};
         hardware::ButtonGesture gesture;
     };
@@ -118,6 +122,9 @@ private:
         int lastState = -1;
         int accumulatedSteps = 0;
         int index = -1;
+        std::string heldClockwise;
+        std::string heldCounterClockwise;
+        int pushButton = -1;      // its push in the buttons list, when it has held turns and a push pin
     };
 
     static Config loadConfig();

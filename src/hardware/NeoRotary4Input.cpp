@@ -166,7 +166,8 @@ bool hasMappedAction(const std::array<NeoRotary4Input::EncoderActions, 4> &encod
 {
     return std::any_of(encoders.begin(), encoders.end(), [](const auto &actions) {
         return !actions.clockwise.empty() || !actions.counterClockwise.empty() || !actions.press.empty() ||
-            !actions.single.empty() || !actions.doubleClick.empty() || !actions.triple.empty() || !actions.hold.empty();
+            !actions.single.empty() || !actions.doubleClick.empty() || !actions.triple.empty() || !actions.hold.empty() ||
+            actions.hasHeldTurn();
     });
 }
 
@@ -329,14 +330,21 @@ NeoRotary4Input::Config NeoRotary4Input::loadConfig()
                 if (const auto parsed = parseConfigInteger(value))
                     config.maxEventsPerPoll = std::clamp(*parsed, 1, 32);
             } else if (const auto encoder = encoderIndexFromKeyPrefix(key)) {
-                const std::string field = encoderFieldFromKey(key);
+                std::string field = encoderFieldFromKey(key);
                 const std::string normalized = normalizeAction(value);
+                // encoderN_held_cw / _held_ccw: the same turn names, run while the knob's push is held.
+                const bool held = field.rfind("held_", 0) == 0;
+                if (held)
+                    field.erase(0, 5);
+                EncoderActions &actions = config.encoders[*encoder];
                 if (field == "cw" || field == "clockwise" || field == "right" || field == "up" ||
                     field == "plus") {
-                    config.encoders[*encoder].clockwise = normalized;
+                    (held ? actions.heldClockwise : actions.clockwise) = normalized;
                 } else if (field == "ccw" || field == "counter_clockwise" || field == "counterclockwise" ||
                            field == "left" || field == "down" || field == "minus") {
-                    config.encoders[*encoder].counterClockwise = normalized;
+                    (held ? actions.heldCounterClockwise : actions.counterClockwise) = normalized;
+                } else if (held) {
+                    // encoderN_held_<other>: no such key
                 } else if (field == "press" || field == "push" || field == "button" || field == "click") {
                     config.encoders[*encoder].press = normalized;
                 } else if (field == "single") {
@@ -545,6 +553,8 @@ void NeoRotary4Input::run()
     auto observedChangedAt = std::chrono::steady_clock::now();
     bool haveButtonSample = false;
     std::array<hardware::ButtonGesture, 4> gestures{};
+    // A knob with held turns runs its Press on release, when it did not turn while held and no Hold fired.
+    std::array<bool, 4> pressPending{};
 
     while (running_.load(std::memory_order_relaxed)) {
         if (fd < 0) {
@@ -557,6 +567,7 @@ void NeoRotary4Input::run()
             setLastError({});
             haveButtonSample = false;
             gestures = {};
+            pressPending = {};
 
             // Clear any movement accumulated while ApertarCore was not polling.
             for (int encoder = 0; encoder < 4; ++encoder) {
@@ -573,12 +584,21 @@ void NeoRotary4Input::run()
                 break;
             }
 
-            const std::string &action = delta > 0
-                ? config_.encoders[encoder].clockwise
-                : config_.encoders[encoder].counterClockwise;
+            // Held: the push as last debounced, not one held since the device opened.
+            const EncoderActions &actions = config_.encoders[encoder];
+            const uint8_t bit = static_cast<uint8_t>(1u << encoder);
+            const bool held = actions.hasHeldTurn() && (stablePressedMask & bit) && !(heldAtStartMask & bit);
+            const std::string &action = held
+                ? (delta > 0 ? actions.heldClockwise : actions.heldCounterClockwise)
+                : (delta > 0 ? actions.clockwise : actions.counterClockwise);
             const int count = std::min<int>(std::abs(delta), config_.maxEventsPerPoll);
             if (count > 0 && seenCallback_)
-                seenCallback_("neorotary4|encoder" + std::to_string(encoder) + (delta > 0 ? "_cw" : "_ccw"));
+                seenCallback_("neorotary4|encoder" + std::to_string(encoder) + (held ? "_held" : "") +
+                              (delta > 0 ? "_cw" : "_ccw"));
+            if (count > 0 && held) {
+                gestures[encoder].consume();   // the push was a modifier: no click, Hold or Press follows from it
+                pressPending[encoder] = false;
+            }
             for (int i = 0; i < count; ++i)
                 if (!action.empty() && rotationCallback_)
                     rotationCallback_(action);
@@ -636,13 +656,26 @@ void NeoRotary4Input::run()
                 }
                 bool woke = false;
                 switch (event) {
-                case hardware::ButtonGesture::Event::Press: woke = emitAction(actions.press); break;
+                case hardware::ButtonGesture::Event::Press:
+                    if (actions.hasHeldTurn())
+                        pressPending[encoder] = true;   // runs on release, unless the knob turns while held
+                    else
+                        woke = emitAction(actions.press);
+                    break;
                 case hardware::ButtonGesture::Event::Single: woke = emitAction(actions.single); break;
                 case hardware::ButtonGesture::Event::Double: woke = emitAction(actions.doubleClick); break;
                 case hardware::ButtonGesture::Event::Triple: woke = emitAction(actions.triple); break;
-                case hardware::ButtonGesture::Event::Hold: woke = emitAction(actions.hold); break;
+                case hardware::ButtonGesture::Event::Hold:
+                    pressPending[encoder] = false;
+                    woke = emitAction(actions.hold);
+                    break;
                 }
                 if (woke)
+                    gestures[encoder].consume();   // A wake press does nothing else.
+            }
+            if (pressPending[encoder] && !(stablePressedMask & bit)) {
+                pressPending[encoder] = false;
+                if (emitAction(actions.press))
                     gestures[encoder].consume();   // A wake press does nothing else.
             }
         }

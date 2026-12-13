@@ -5403,6 +5403,8 @@ debounce_ms=60
 [neorotary4]
 # Optional Adafruit NeoRotary 4 / seesaw quad rotary encoder. Each knob has clockwise, counter-clockwise and press actions.
 # Actions use the same names as [pcf8574]. Set an action to none to disable it.
+# Turn while the push is held: encoderN_held_cw / encoderN_held_ccw, e.g. encoder1_held_cw=lens_iris_up and
+# encoder1_held_ccw=lens_iris_down. A knob with them runs its press on release, when it did not turn while held.
 enabled=false
 bus=1
 address=0x49
@@ -5453,6 +5455,8 @@ enabled=false
 # encoder0_ccw=iso_down
 # encoder0_press_gpio=13
 # encoder0_press=iso
+# encoder0_held_cw=lens_iris_up       (turn while the push is held; needs encoder0_press_gpio)
+# encoder0_held_ccw=lens_iris_down
 # encoder0_steps_per_event=4
 
 [gpio_switches]

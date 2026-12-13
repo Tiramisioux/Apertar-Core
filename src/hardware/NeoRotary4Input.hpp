@@ -36,6 +36,9 @@ public:
         std::string doubleClick;
         std::string triple;
         std::string hold;
+        std::string heldClockwise;          // encoderN_held_cw, _held_ccw: turned while the push is held
+        std::string heldCounterClockwise;
+        bool hasHeldTurn() const { return !heldClockwise.empty() || !heldCounterClockwise.empty(); }
     };
 
 private:

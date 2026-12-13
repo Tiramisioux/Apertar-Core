@@ -176,6 +176,8 @@ inline std::vector<ControlRow> controlRows(const Document &doc)
             ControlRow row{"neorotary4", "Adafruit rotary " + std::to_string(knob), {}, -1, {}, {}, "knob", {}, {}, {}};
             row.lines.push_back(controlLine(doc, "neorotary4", "Turn clockwise", base + "_cw"));
             row.lines.push_back(controlLine(doc, "neorotary4", "Turn counter-clockwise", base + "_ccw"));
+            row.lines.push_back(controlLine(doc, "neorotary4", "Turn clockwise while held", base + "_held_cw"));
+            row.lines.push_back(controlLine(doc, "neorotary4", "Turn counter-clockwise while held", base + "_held_ccw"));
             addPushLines(row, doc, base, "_press");
             rows.push_back(std::move(row));
         }
@@ -194,6 +196,8 @@ inline std::vector<ControlRow> controlRows(const Document &doc)
             valueOf(doc, "gpio_encoders", base + "_b").value_or("?") + ", push " + valueOf(doc, "gpio_encoders", base + "_press_gpio").value_or("none");
         row.lines.push_back(controlLine(doc, "gpio_encoders", "Turn clockwise", base + "_cw"));
         row.lines.push_back(controlLine(doc, "gpio_encoders", "Turn counter-clockwise", base + "_ccw"));
+        row.lines.push_back(controlLine(doc, "gpio_encoders", "Turn clockwise while held", base + "_held_cw"));
+        row.lines.push_back(controlLine(doc, "gpio_encoders", "Turn counter-clockwise while held", base + "_held_ccw"));
         addPushLines(row, doc, base, "_press");
         rows.push_back(std::move(row));
     }

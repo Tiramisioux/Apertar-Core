@@ -381,10 +381,20 @@ GpioInput::Config GpioInput::loadConfig()
                 }
             } else if (inEncodersSection) {
                 if (const auto encoder = encoderIndexFromKeyPrefix(key)) {
-                    const std::string field = encoderFieldFromKey(key);
+                    std::string field = encoderFieldFromKey(key);
                     EncoderMapping &mapping = encoderDrafts[*encoder];
                     encoderSeen[*encoder] = true;
-                    if (field == "a" || field == "gpio_a" || field == "pin_a" || field == "clk") {
+                    // encoderN_held_cw / _held_ccw: the same turn names, run while the push is held.
+                    const bool held = field.rfind("held_", 0) == 0;
+                    if (held)
+                        field.erase(0, 5);
+                    if (held) {
+                        if (field == "cw" || field == "clockwise" || field == "right" || field == "up" || field == "plus")
+                            mapping.heldClockwise = normalizeAction(value);
+                        else if (field == "ccw" || field == "counter_clockwise" || field == "counterclockwise" ||
+                                 field == "left" || field == "down" || field == "minus")
+                            mapping.heldCounterClockwise = normalizeAction(value);
+                    } else if (field == "a" || field == "gpio_a" || field == "pin_a" || field == "clk") {
                         if (const auto parsed = parseConfigInteger(value))
                             mapping.gpioA = *parsed;
                     } else if (field == "b" || field == "gpio_b" || field == "pin_b" || field == "dt") {
@@ -437,7 +447,7 @@ GpioInput::Config GpioInput::loadConfig()
                     continue;
                 if (mapping.clockwise.empty() && mapping.counterClockwise.empty() && mapping.press.empty() &&
                     mapping.pressSingle.empty() && mapping.pressDouble.empty() && mapping.pressTriple.empty() &&
-                    mapping.pressHold.empty())
+                    mapping.pressHold.empty() && mapping.heldClockwise.empty() && mapping.heldCounterClockwise.empty())
                     continue;
                 config.encoders.push_back(std::move(mapping));
             }
@@ -659,13 +669,26 @@ void GpioInput::run()
                 }
                 bool woke = false;
                 switch (event) {
-                case hardware::ButtonGesture::Event::Press: woke = emitAction(button.action); break;
+                case hardware::ButtonGesture::Event::Press:
+                    if (button.deferPress)
+                        button.pressPending = true;   // runs on release, unless the encoder turns while held
+                    else
+                        woke = emitAction(button.action);
+                    break;
                 case hardware::ButtonGesture::Event::Single: woke = emitAction(button.single); break;
                 case hardware::ButtonGesture::Event::Double: woke = emitAction(button.doubleClick); break;
                 case hardware::ButtonGesture::Event::Triple: woke = emitAction(button.triple); break;
-                case hardware::ButtonGesture::Event::Hold: woke = emitAction(button.hold); break;
+                case hardware::ButtonGesture::Event::Hold:
+                    button.pressPending = false;
+                    woke = emitAction(button.hold);
+                    break;
                 }
                 if (woke)
+                    button.gesture.consume();   // A wake press does nothing else.
+            }
+            if (button.pressPending && !button.stablePressed) {
+                button.pressPending = false;
+                if (emitAction(button.action))
                     button.gesture.consume();   // A wake press does nothing else.
             }
         }
@@ -713,16 +736,26 @@ void GpioInput::run()
                 continue;
 
             encoder.accumulatedSteps += delta;
+            // Held: the push as debounced, not one held since Core started.
+            RuntimeButton *push = encoder.pushButton >= 0 ? &buttons[static_cast<size_t>(encoder.pushButton)] : nullptr;
+            const bool held = push && push->stablePressed && !push->heldAtStart;
+            if (held && std::abs(encoder.accumulatedSteps) >= encoder.stepsPerEvent) {
+                push->gesture.consume();   // the push was a modifier: no click, Hold or Press follows from it
+                push->pressPending = false;
+            }
+            const std::string &clockwise = held ? encoder.heldClockwise : encoder.clockwise;
+            const std::string &counterClockwise = held ? encoder.heldCounterClockwise : encoder.counterClockwise;
             if (seenCallback_ && std::abs(encoder.accumulatedSteps) >= encoder.stepsPerEvent)
-                seenCallback_("gpio_encoders|encoder" + std::to_string(encoder.index) + (encoder.accumulatedSteps > 0 ? "_cw" : "_ccw"));
+                seenCallback_("gpio_encoders|encoder" + std::to_string(encoder.index) + (held ? "_held" : "") +
+                              (encoder.accumulatedSteps > 0 ? "_cw" : "_ccw"));
             while (encoder.accumulatedSteps >= encoder.stepsPerEvent) {
-                if (!encoder.clockwise.empty() && rotationCallback_)
-                    rotationCallback_(encoder.clockwise);
+                if (!clockwise.empty() && rotationCallback_)
+                    rotationCallback_(clockwise);
                 encoder.accumulatedSteps -= encoder.stepsPerEvent;
             }
             while (encoder.accumulatedSteps <= -encoder.stepsPerEvent) {
-                if (!encoder.counterClockwise.empty() && rotationCallback_)
-                    rotationCallback_(encoder.counterClockwise);
+                if (!counterClockwise.empty() && rotationCallback_)
+                    rotationCallback_(counterClockwise);
                 encoder.accumulatedSteps += encoder.stepsPerEvent;
             }
         }
@@ -792,22 +825,25 @@ void GpioInput::run()
                 const auto b = indexByOffset.find(encoder.gpioB);
                 if (a == indexByOffset.end() || b == indexByOffset.end())
                     continue;
-                encoders.push_back({
-                    a->second,
-                    b->second,
-                    encoder.clockwise,
-                    encoder.counterClockwise,
-                    encoder.invertDirection,
-                    std::max(1, encoder.stepsPerEvent),
-                    -1,
-                    0,
-                    encoder.index,
-                });
+                RuntimeEncoder turn;
+                turn.lineAIndex = a->second;
+                turn.lineBIndex = b->second;
+                turn.clockwise = encoder.clockwise;
+                turn.counterClockwise = encoder.counterClockwise;
+                turn.invertDirection = encoder.invertDirection;
+                turn.stepsPerEvent = std::max(1, encoder.stepsPerEvent);
+                turn.index = encoder.index;
+                turn.heldClockwise = encoder.heldClockwise;
+                turn.heldCounterClockwise = encoder.heldCounterClockwise;
+                const bool heldTurn = !encoder.heldClockwise.empty() || !encoder.heldCounterClockwise.empty();
                 const bool pushMapped = !encoder.press.empty() || !encoder.pressSingle.empty() || !encoder.pressDouble.empty() ||
-                                        !encoder.pressTriple.empty() || !encoder.pressHold.empty();
+                                        !encoder.pressTriple.empty() || !encoder.pressHold.empty() || heldTurn;
                 if (encoder.pressGpio >= 0 && pushMapped) {
                     if (const auto press = indexByOffset.find(encoder.pressGpio); press != indexByOffset.end()) {
+                        if (heldTurn)
+                            turn.pushButton = static_cast<int>(buttons.size());
                         RuntimeButton runtime;
+                        runtime.deferPress = heldTurn;
                         runtime.lineIndex = press->second;
                         runtime.gpio = encoder.pressGpio;
                         runtime.action = encoder.press;
@@ -820,6 +856,7 @@ void GpioInput::run()
                         buttons.push_back(std::move(runtime));
                     }
                 }
+                encoders.push_back(std::move(turn));
             }
             setLastError({});
             if (edgeEvents) {

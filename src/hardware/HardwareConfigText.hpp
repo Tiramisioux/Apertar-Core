@@ -138,6 +138,9 @@ inline std::string canonicalEncoderKey(const std::string &key)
         if (!rest.empty() && rest.front() == '_') rest.erase(rest.begin());
         std::string gesture = splitGesture(rest);
         std::string field = rest;
+        // encoderN_held_cw / _held_ccw: a turn while the push is held; the turn aliases apply after held_.
+        const bool held = gesture.empty() && field.rfind("held_", 0) == 0;
+        if (held) field.erase(0, 5);
         static const std::pair<std::string_view, std::string_view> aliases[] = {
             {"gpio_a", "a"}, {"pin_a", "a"}, {"clk", "a"}, {"gpio_b", "b"}, {"pin_b", "b"}, {"dt", "b"},
             {"clockwise", "cw"}, {"right", "cw"}, {"up", "cw"}, {"plus", "cw"},
@@ -150,6 +153,7 @@ inline std::string canonicalEncoderKey(const std::string &key)
         for (const auto &[from, to] : aliases)
             if (field == from) field = std::string(to);
         if (!gesture.empty() && field == "press") field.clear();      // encoder2_hold = the push button's hold
+        if (held) field = "held_" + field;
         return "encoder" + std::string(1, index) + (field.empty() ? "" : "_" + field) + gesture;
     }
     return {};
@@ -460,7 +464,7 @@ inline bool knownKey(std::string_view section, std::string_view key)
             indexedKey(key, "remote", 15, {"", "_single", "_double", "_triple", "_hold"});   // remote only: no pin
     if (section == "gpio_encoders")
         return key == "enabled" || indexedKey(key, "encoder", 7, {"_a", "_b", "_press_gpio", "_cw", "_ccw", "_press",
-            "_invert", "_steps_per_event", "_single", "_double", "_triple", "_hold"});
+            "_invert", "_steps_per_event", "_single", "_double", "_triple", "_hold", "_held_cw", "_held_ccw"});
     if (section == "gpio_switches")
         return key == "enabled" || indexedKey(key, "switch", 15, {"_pins", "_on", "_off", "_position0", "_position1", "_position2"});
     if (section == "pcf8574")
@@ -469,7 +473,7 @@ inline bool knownKey(std::string_view section, std::string_view key)
     if (section == "neorotary4")
         return in({"enabled", "bus", "address", "poll_ms", "debounce_ms", "invert_direction", "reset_on_start",
                    "max_events_per_poll", "hold_ms", "double_ms"}) ||
-            indexedKey(key, "encoder", 3, {"_cw", "_ccw", "_press", "_single", "_double", "_triple", "_hold"});
+            indexedKey(key, "encoder", 3, {"_cw", "_ccw", "_press", "_single", "_double", "_triple", "_hold", "_held_cw", "_held_ccw"});
     if (section == "grove_analog")
         return in({"enabled", "bus", "address", "poll_ms", "deadband", "emit_on_start"}) ||
             indexedKey(key, "a", 7, {"", "_min", "_max", "_step", "_deadband", "_invert", "_mode", "_presets"});
@@ -987,6 +991,13 @@ inline std::vector<Issue> validate(const std::string &text, const Facts &facts)
             if (field == "a" || field == "b" || field == "press_gpio")
                 if (const auto gpio = integer(line.value))
                     claim(inputChip, *gpio, "encoder " + line.key.substr(7, 1) + " " + field, line.section, line.key, line.number);
+            // A held turn needs the push: with no push pin the encoder is never held.
+            const std::string base = line.key.substr(0, line.key.find('_'));
+            const std::string action = trim(line.value);
+            if ((field == "held_cw" || field == "held_ccw") && !action.empty() && action != "none" &&
+                !integer(valueOf(doc, "gpio_encoders", base + "_press_gpio").value_or("")))
+                add(line.number, false, "held_turn_no_push", line.section, line.key, "", "Line " + N(line.number) + ": " +
+                    line.key + " runs while the push is held. Give the encoder its push pin: " + base + "_press_gpio=<GPIO>.");
         }
         if (line.section == "gpio_switches" && line.key.rfind("switch", 0) == 0 && line.key.size() > 11 &&
             line.key.compare(line.key.size() - 5, 5, "_pins") == 0) {

@@ -19808,68 +19808,14 @@ std::string_view webControlPageHtml()
         fillControlsPinHead(element.firstChild, row, removed);
       let changed = removed || (!!push && buttonLinesChanged(row.base, push.lines)) || controlsPinsMoved(row);
       element.dataset.index = String(((controlsState.model && controlsState.model.rows) || []).indexOf(row));
-      let fixedLines = row.lines.filter((line) => !pushKeys.has(line.key));
-      // T41 Turn adjusts: a knob whose two turns step one setting up and down shows one line, the pair.
-      const cwLine = fixedLines.find((line) => /_cw$/.test(line.key));
-      const ccwLine = fixedLines.find((line) => /_ccw$/.test(line.key));
-      if (cwLine && ccwLine && !controlsSeparateTurns.has(rowId)) {
-        const valueOf = (line) => { const edit = controlsState.edits.get(section + "|" + line.key); return edit ? edit.value : (line.raw || "none"); };
-        const cw = valueOf(cwLine);
-        const ccw = valueOf(ccwLine);
-        const pairs = controlsTurnPairs();
-        const match = pairs.find((pair) => (cw === pair.up && ccw === pair.down) || (cw === pair.down && ccw === pair.up));
-        if (match || (cw === "none" && ccw === "none")) {
-          changed = changed || controlsState.edits.has(section + "|" + cwLine.key) || controlsState.edits.has(section + "|" + ccwLine.key);
-          const turn = document.createElement("select");
-          turn.className = "settings-select controls-turn";
-          turn.setAttribute("aria-label", "What turning " + row.title + " adjusts");
-          const add = (value, text) => { const option = document.createElement("option"); option.value = value; option.textContent = text; turn.appendChild(option); };
-          add("none", "Nothing");
-          pairs.forEach((pair) => {
-            add(pair.up + "|" + pair.down, pair.label + " (clockwise up)");
-            add(pair.down + "|" + pair.up, pair.label + " (clockwise down)");
-          });
-          add("__separate__", "Separate actions for each direction…");
-          turn.value = cw === "none" && ccw === "none" ? "none" : cw + "|" + ccw;
-          turn.disabled = removed || controlsState.saving;
-          turn.addEventListener("change", () => {
-            if (turn.value === "__separate__") {
-              controlsSeparateTurns.add(rowId);
-              renderControls();
-              return;
-            }
-            const [up, down] = turn.value === "none" ? ["none", "none"] : turn.value.split("|");
-            [[cwLine, up], [ccwLine, down]].forEach(([line, value]) => {
-              if (value === (line.raw === "" ? "none" : line.raw))
-                controlsState.edits.delete(section + "|" + line.key);
-              else
-                controlsState.edits.set(section + "|" + line.key, { section: section, key: line.key, value: value });
-            });
-            renderControls();
-          });
-          const remove = wholeRow ? buildControlsRemove(row.title, removed, () => {
-            if (removed)
-              controlsState.removed.delete(rowId);
-            else
-              controlsState.removed.add(rowId);
-            renderControls();
-          }) : null;
-          const turnWhy = (line) => removed ? controlsSaveFirst : controlsTryWhy(row, line.key, valueOf(line) === "none" && line.raw === "" ? "" : valueOf(line));
-          const tryTurns = [
-            buildControlsTry("turning " + row.title + " counter-clockwise", section, ccwLine.key, turnWhy(ccwLine), "◀"),
-            buildControlsTry("turning " + row.title + " clockwise", section, cwLine.key, turnWhy(cwLine), "▶"),
-          ];
-          lines.appendChild(buildControlsLine("Turn adjusts", turn, remove, false, tryTurns));
-          fixedLines = fixedLines.filter((line) => line !== cwLine && line !== ccwLine);
-        }
-      }
-      fixedLines.forEach((line, index) => {
+      const fixedLines = row.lines.filter((line) => !pushKeys.has(line.key));
+      const appendFixedLine = (line) => {
         const edit = controlsState.edits.get(section + "|" + line.key);
         changed = changed || !!edit;
         const select = buildControlsActionEditor(section, line, edit ? edit.value : line.raw);
         select.disabled = removed || controlsState.saving;
         select.addEventListener("change", () => setControlsValue(section, line, select.value));
-        const remove = wholeRow && index === 0 && !lines.firstChild ? buildControlsRemove(row.title, removed, () => {
+        const remove = wholeRow && !lines.firstChild ? buildControlsRemove(row.title, removed, () => {
           if (removed) {
             controlsState.removed.delete(rowId);
           } else {
@@ -19881,7 +19827,75 @@ std::string_view webControlPageHtml()
         const tryButton = buildControlsTry(row.title + " " + controlsLineLabel(row, line), section, line.key,
           removed ? controlsSaveFirst : controlsTryWhy(row, line.key, edit ? (edit.value === "none" && line.raw === "" ? "" : edit.value) : line.raw));
         lines.appendChild(buildControlsLine(controlsLineLabel(row, line), select, remove, false, tryButton));
+      };
+      // T41 Turn adjusts: a knob whose two turns step one setting up and down shows one line, the pair. The same for
+      // its turns while the push is held (encoderN_held_cw, _held_ccw): "Turn while held adjusts".
+      const turnSpecs = [
+        { cw: /\d_cw$/, ccw: /\d_ccw$/, id: rowId, label: "Turn adjusts", what: "turning " + row.title },
+        { cw: /_held_cw$/, ccw: /_held_ccw$/, id: rowId + "|held", label: "Turn while held adjusts",
+          what: "turning " + row.title + " while held" },
+      ];
+      const turnLines = new Set();
+      turnSpecs.forEach((spec) => {
+        const cwLine = fixedLines.find((line) => spec.cw.test(line.key));
+        const ccwLine = fixedLines.find((line) => spec.ccw.test(line.key));
+        if (!cwLine || !ccwLine)
+          return;
+        turnLines.add(cwLine);
+        turnLines.add(ccwLine);
+        const valueOf = (line) => { const edit = controlsState.edits.get(section + "|" + line.key); return edit ? edit.value : (line.raw || "none"); };
+        const cw = valueOf(cwLine);
+        const ccw = valueOf(ccwLine);
+        const pairs = controlsTurnPairs();
+        const match = pairs.find((pair) => (cw === pair.up && ccw === pair.down) || (cw === pair.down && ccw === pair.up));
+        if (controlsSeparateTurns.has(spec.id) || !(match || (cw === "none" && ccw === "none"))) {
+          appendFixedLine(cwLine);
+          appendFixedLine(ccwLine);
+          return;
+        }
+        changed = changed || controlsState.edits.has(section + "|" + cwLine.key) || controlsState.edits.has(section + "|" + ccwLine.key);
+        const turn = document.createElement("select");
+        turn.className = "settings-select controls-turn";
+        turn.setAttribute("aria-label", "What " + spec.what + " adjusts");
+        const add = (value, text) => { const option = document.createElement("option"); option.value = value; option.textContent = text; turn.appendChild(option); };
+        add("none", "Nothing");
+        pairs.forEach((pair) => {
+          add(pair.up + "|" + pair.down, pair.label + " (clockwise up)");
+          add(pair.down + "|" + pair.up, pair.label + " (clockwise down)");
+        });
+        add("__separate__", "Separate actions for each direction…");
+        turn.value = cw === "none" && ccw === "none" ? "none" : cw + "|" + ccw;
+        turn.disabled = removed || controlsState.saving;
+        turn.addEventListener("change", () => {
+          if (turn.value === "__separate__") {
+            controlsSeparateTurns.add(spec.id);
+            renderControls();
+            return;
+          }
+          const [up, down] = turn.value === "none" ? ["none", "none"] : turn.value.split("|");
+          [[cwLine, up], [ccwLine, down]].forEach(([line, value]) => {
+            if (value === (line.raw === "" ? "none" : line.raw))
+              controlsState.edits.delete(section + "|" + line.key);
+            else
+              controlsState.edits.set(section + "|" + line.key, { section: section, key: line.key, value: value });
+          });
+          renderControls();
+        });
+        const remove = wholeRow && !lines.firstChild ? buildControlsRemove(row.title, removed, () => {
+          if (removed)
+            controlsState.removed.delete(rowId);
+          else
+            controlsState.removed.add(rowId);
+          renderControls();
+        }) : null;
+        const turnWhy = (line) => removed ? controlsSaveFirst : controlsTryWhy(row, line.key, valueOf(line) === "none" && line.raw === "" ? "" : valueOf(line));
+        const tryTurns = [
+          buildControlsTry(spec.what + " counter-clockwise", section, ccwLine.key, turnWhy(ccwLine), "◀"),
+          buildControlsTry(spec.what + " clockwise", section, cwLine.key, turnWhy(cwLine), "▶"),
+        ];
+        lines.appendChild(buildControlsLine(spec.label, turn, remove, false, tryTurns));
       });
+      fixedLines.filter((line) => !turnLines.has(line)).forEach(appendFixedLine);
       if (push && !(wholeRow && removed))
         appendButtonLines(lines, row.title, section, row.base, push.lines, gestures, null, row);
       element.className = "controls-row" + (row.enabled ? "" : " off") + (removed ? " removed" : "") + (changed ? " changed" : "");
@@ -20905,17 +20919,32 @@ std::string_view webControlPageHtml()
       const ids = (line) => (line.actions || []).join(",");
       rows.filter((row) => row.kind === "knob" || row.kind === "encoder").forEach((row) => {
         const lines = row.lines.filter(assigned);
-        const cw = lines.find((line) => /_cw$/.test(line.key));
-        const ccw = lines.find((line) => /_ccw$/.test(line.key));
-        const pair = cw && ccw ? pairs.find((candidate) => (candidate.up === ids(cw) && candidate.down === ids(ccw)) ||
-          (candidate.down === ids(cw) && candidate.up === ids(ccw))) : null;
-        const pushes = lines.filter((line) => line !== cw && line !== ccw);
-        const grid = block(pair ? pair.label : "Knob", (ccw ? 1 : 0) + pushes.length + (cw ? 1 : 0));
-        if (ccw)
-          pill(grid, row, ccw, "\u25C0", true);
-        pushes.forEach((line) => pill(grid, row, line, named(line), false));
-        if (cw)
-          pill(grid, row, cw, "\u25B6", true);
+        // The turns (encoderN_cw, _ccw) and the turns while the push is held (encoderN_held_cw, _held_ccw).
+        const turns = (held) => {
+          const cw = lines.find((line) => (held ? /_held_cw$/ : /\d_cw$/).test(line.key));
+          const ccw = lines.find((line) => (held ? /_held_ccw$/ : /\d_ccw$/).test(line.key));
+          const pair = cw && ccw ? pairs.find((candidate) => (candidate.up === ids(cw) && candidate.down === ids(ccw)) ||
+            (candidate.down === ids(cw) && candidate.up === ids(ccw))) : null;
+          return { cw: cw, ccw: ccw, pair: pair };
+        };
+        const turn = turns(false);
+        const heldTurn = turns(true);
+        const pushes = lines.filter((line) => ![turn.cw, turn.ccw, heldTurn.cw, heldTurn.ccw].includes(line));
+        if (turn.cw || turn.ccw || pushes.length > 0) {
+          const grid = block(turn.pair ? turn.pair.label : "Knob", (turn.ccw ? 1 : 0) + pushes.length + (turn.cw ? 1 : 0));
+          if (turn.ccw)
+            pill(grid, row, turn.ccw, "\u25C0", true);
+          pushes.forEach((line) => pill(grid, row, line, named(line), false));
+          if (turn.cw)
+            pill(grid, row, turn.cw, "\u25B6", true);
+        }
+        if (heldTurn.cw || heldTurn.ccw) {
+          const grid = block((heldTurn.pair ? heldTurn.pair.label : "Knob") + " \u00B7 turn while held", (heldTurn.ccw ? 1 : 0) + (heldTurn.cw ? 1 : 0));
+          if (heldTurn.ccw)
+            pill(grid, row, heldTurn.ccw, "\u25C0", true);
+          if (heldTurn.cw)
+            pill(grid, row, heldTurn.cw, "\u25B6", true);
+        }
       });
       if (!host.firstChild) {
         const empty = document.createElement("div");
