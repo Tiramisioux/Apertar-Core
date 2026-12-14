@@ -7820,8 +7820,12 @@ public:
                 if (!note.empty())
                     std::cerr << "ApertarCore preview tdn: " << note << "\n";
             }
-            // A calibrated lens on the Pinefeat adapter: the tuning file gets its rpi.af (libcamera autofocus).
-            if (const auto af = tuning::currentLensAf()) {
+            // A calibrated lens on the Pinefeat adapter with AF on Auto or Continuous: the tuning file gets its rpi.af
+            // (libcamera autofocus). On Manual Core drives the lens alone (TuningAf.hpp).
+            if (settings.autofocusMode == AutofocusMode::Manual) {
+                if (tuning::currentLensAf())
+                    std::cerr << "ApertarCore lens AF: Manual, tuning without rpi.af; Core drives the lens\n";
+            } else if (const auto af = tuning::currentLensAf()) {
                 std::string note;
                 const std::string withAf = tuning::withLensAf(activePath, *af, tuningPipeline, note);
                 std::cerr << "ApertarCore lens AF: " << (note.empty() ? "rpi.af from the lens calibration, " + withAf : note) << "\n";
@@ -13966,7 +13970,11 @@ bool CameraController::autofocusOnce()
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (settings_.autofocusMode == AutofocusMode::Continuous) {
-        setErrorLocked("Autofocus is set to Continuous and follows the scene. Set it to Manual or Auto to focus once.");
+        setErrorLocked("Autofocus is set to Continuous and follows the scene. Set it to Auto to focus once.");
+        return false;
+    }
+    if (settings_.autofocusMode == AutofocusMode::Manual) {
+        setErrorLocked("Set Autofocus to Auto to focus once.");
         return false;
     }
     if (state_ == CameraState::Standby) {
@@ -14811,6 +14819,9 @@ bool CameraController::applySettingsLocked(CaptureSettings nextSettings, bool re
     requiresReconfigure |= nextSettings.photoModeEnabled != settings_.photoModeEnabled;
     requiresReconfigure |= activeIspColorProfile(nextSettings) != activeIspColorProfile(settings_);
     requiresReconfigure |= nextSettings.clearHdr != settings_.clearHdr;
+    // libcamera's AF is in the tuning file only off Manual (TuningAf.hpp): into or out of Manual reloads it.
+    requiresReconfigure |= (nextSettings.autofocusMode == AutofocusMode::Manual) !=
+                           (settings_.autofocusMode == AutofocusMode::Manual);
 #if APERTARCORE_HAS_LIBCAMERA
     // Clear HDR 12-bit stores 12-bit codes in cDNG and linear 16-bit in MLV; the stream takes the depth at configure.
     requiresReconfigure |= storageRawBitDepthForSettings(nextSettings) != storageRawBitDepthForSettings(settings_);

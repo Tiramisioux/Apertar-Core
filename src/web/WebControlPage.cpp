@@ -26501,11 +26501,12 @@ std::string_view webControlPageHtml()
       range.disabled = focusOff && !lensState.focusDragging;
       document.getElementById("lensFocusNearButton").disabled = focusOff;
       document.getElementById("lensFocusFarButton").disabled = focusOff;
-      document.getElementById("lensAutofocusButton").disabled = focusOff || lens.af_mode === "continuous";
+      document.getElementById("lensAutofocusButton").disabled = focusOff || lens.af_mode !== "auto";
       lensSetText("lensFocusNote", focusReason);
       lensSetText("lensAfNote", "Autofocus mode: " + (lens.af_mode || "manual") + ". Set it in Autofocus, below. " +
-        (lens.af_mode === "continuous" ? "Continuous follows the scene." : "Focus once runs one autofocus scan, then the lens holds.") +
-        " With a calibrated lens Core adds rpi.af to the tuning file at the camera start.");
+        (lens.af_mode === "continuous" ? "Continuous follows the scene." : lens.af_mode === "auto"
+          ? "Focus once runs one autofocus scan, then the lens holds." : "Manual: focus from the slider, the buttons and a focus pot; Auto adds Focus once.") +
+        " With a calibrated lens and Auto or Continuous, Core adds rpi.af to the tuning file and restarts the camera.");
 
       // Calibration card
       const cal = lens.calibration || {};

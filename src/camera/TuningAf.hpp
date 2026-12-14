@@ -4,9 +4,10 @@
 // when the tuning file has an "rpi.af" section, and the stock imx477 files have none. withLensAf() keeps a copy of the
 // tuning file with the section added, the way previewTuningPath() keeps one without tdn. The section is built from the
 // working lens's calibration (Pinefeat's calibrate tool prints the same numbers): its "map" (inverse focus distance in
-// m^-1, lens position, ...) and "step_frames". Core loads the copy whenever such a lens is mounted, in every AF mode: in
-// manual mode the algorithm leaves the lens alone (it moves it only after an AF trigger or in continuous mode, and Core
-// sends no LensPosition), so Core's own focus and the lens buttons work as before.
+// m^-1, lens position, ...) and "step_frames". Core loads the copy with AF set to Auto or Continuous. Once started, the
+// algorithm writes its lens position to the board on every frame, in manual mode too, and the CEF168 takes every write
+// as a new move: a move from Core returns on the next frame and the board's position runs off (2026-12-14). With AF on
+// Manual the tuning has no rpi.af, and Core's focus, the lens buttons and a focus pot drive the board alone.
 
 #include "camera/TuningTdnStrip.hpp"
 
