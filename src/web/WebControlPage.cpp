@@ -991,7 +991,7 @@ std::string_view webControlPageHtml()
       }
 
       html.camera-view.cv-tap-record .cv-chips {
-        bottom: calc(var(--cv-safe-bottom) + 71px);
+        bottom: calc(var(--cv-safe-bottom) + 58px);
       }
 
       /* Upright: a smaller pill, so it fits between RESOLUTION and REMOTE on the bottom line. */
