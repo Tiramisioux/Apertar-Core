@@ -449,9 +449,9 @@ std::string_view webControlPageHtml()
       display: flex;
       flex-direction: column;
       gap: 1px;
-      padding: 5px 16px 6px 12px;
+      padding: 4px 14px 5px 10px;
       border: 0;
-      border-radius: 14px;
+      border-radius: 12px;
       background: rgba(0, 0, 0, 0.7);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
@@ -493,14 +493,14 @@ std::string_view webControlPageHtml()
     }
 
     .cv-cell-label {
-      font-size: 9.5px;
+      font-size: 8px;
       font-weight: 700;
       letter-spacing: 1.6px;
       color: rgba(255, 255, 255, 0.72);
     }
 
     .cv-cell-value {
-      font-size: 13px;
+      font-size: 11px;
       font-weight: 700;
       line-height: 1.15;
       font-variant-numeric: tabular-nums;
@@ -531,7 +531,7 @@ std::string_view webControlPageHtml()
     }
 
     .cv-res .cv-cell-value {
-      font-size: 13px;
+      font-size: 11px;
     }
 
     html.camera-view .cv-back {
@@ -906,7 +906,7 @@ std::string_view webControlPageHtml()
       }
 
       .cv-cell-value {
-        font-size: 12px;
+        font-size: 10.5px;
       }
 
       html.camera-view .cv-back {
@@ -923,7 +923,7 @@ std::string_view webControlPageHtml()
       }
 
       .cv-cell-label {
-        font-size: 8.5px;
+        font-size: 7.5px;
         letter-spacing: 1.2px;
       }
 
