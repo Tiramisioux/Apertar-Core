@@ -411,8 +411,14 @@ std::string_view webControlPageHtml()
       object-fit: contain;
     }
 
+    /* The red recording frame inside the screen's safe area with rounded corners, so the phone's own rounded corners,
+       notch and home bar leave all four sides and corners in view. */
     html.camera-view .preview-stage.recording-frame::after {
-      border-radius: 0;
+      top: max(4px, env(safe-area-inset-top));
+      right: max(4px, env(safe-area-inset-right));
+      bottom: max(4px, env(safe-area-inset-bottom));
+      left: max(4px, env(safe-area-inset-left));
+      border-radius: 28px;
     }
 
     html.camera-view .preview-badges {
@@ -431,7 +437,7 @@ std::string_view webControlPageHtml()
       top: var(--cv-safe-top);
       left: var(--cv-safe-left);
       right: var(--cv-safe-right);
-      height: 56px;
+      height: 40px;
       z-index: 3;
       display: flex;
       justify-content: space-between;
@@ -443,13 +449,14 @@ std::string_view webControlPageHtml()
       display: flex;
       flex-direction: column;
       gap: 1px;
-      padding: 3px 8px 4px;
+      padding: 5px 16px 6px 12px;
       border: 0;
-      border-radius: 12px;
-      background: transparent;
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       color: #ffffff;
       white-space: nowrap;
-      text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.6);
     }
 
     .cv-cell.cv-middle {
@@ -469,12 +476,12 @@ std::string_view webControlPageHtml()
     html.camera-view .cv-lens-line:not([hidden]) {
       display: block;
       position: absolute;
-      top: calc(var(--cv-safe-top) + 58px);
+      top: calc(var(--cv-safe-top) + 46px);
       left: 0;
       right: 0;
       z-index: 2;
       text-align: center;
-      font-size: 20px;
+      font-size: 11px;
       font-weight: 700;
       color: #ffffff;
       text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.6);
@@ -482,20 +489,20 @@ std::string_view webControlPageHtml()
     }
 
     .cv-cell.open {
-      background: rgba(255, 255, 255, 0.18);
+      background: rgba(63, 63, 70, 0.9);
     }
 
     .cv-cell-label {
-      font-size: 11px;
+      font-size: 9.5px;
       font-weight: 700;
-      letter-spacing: 2px;
+      letter-spacing: 1.6px;
       color: rgba(255, 255, 255, 0.72);
     }
 
     .cv-cell-value {
-      font-size: 26px;
+      font-size: 13px;
       font-weight: 700;
-      line-height: 1.05;
+      line-height: 1.15;
       font-variant-numeric: tabular-nums;
     }
 
@@ -524,13 +531,13 @@ std::string_view webControlPageHtml()
     }
 
     .cv-res .cv-cell-value {
-      font-size: 22px;
+      font-size: 13px;
     }
 
     html.camera-view .cv-back {
       position: absolute;
       right: var(--cv-safe-right);
-      top: calc(var(--cv-safe-top) + 62px);
+      top: calc(var(--cv-safe-top) + 50px);
       z-index: 3;
       width: 44px;
       height: 44px;
@@ -542,9 +549,10 @@ std::string_view webControlPageHtml()
       justify-content: center;
     }
 
-    .cv-back img {
-      width: 22px;
-      height: 22px;
+    .cv-back img,
+    html.camera-view .cv-clips img {
+      width: 20px;
+      height: 20px;
     }
 
     /* Bottom centre, as the HDMI's centre HUD: the audio meter panel, then the status pill (dot, READY / REC, the
@@ -708,10 +716,14 @@ std::string_view webControlPageHtml()
     html.camera-view .cv-clips {
       position: absolute;
       right: var(--cv-safe-right);
-      top: calc(var(--cv-safe-top) + 114px);
+      top: calc(var(--cv-safe-top) + 102px);
       z-index: 3;
       width: 44px;
       height: 44px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(0, 0, 0, 0.55);
     }
 
     html.camera-view .cv-stats {
@@ -735,13 +747,15 @@ std::string_view webControlPageHtml()
     }
 
     .cv-line-label {
-      font-size: 10px;
-      letter-spacing: 2px;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 1.6px;
       color: rgba(255, 255, 255, 0.6);
     }
 
     .cv-line-value {
-      font-size: 17px;
+      font-size: 13px;
+      font-weight: 700;
       color: #ffffff;
       white-space: nowrap;
       overflow: hidden;
@@ -749,7 +763,7 @@ std::string_view webControlPageHtml()
     }
 
     .cv-line-sub {
-      font-size: 11px;
+      font-size: 9.5px;
       color: rgba(255, 255, 255, 0.5);
       white-space: nowrap;
       overflow: hidden;
@@ -888,28 +902,28 @@ std::string_view webControlPageHtml()
       .cv-cell.cv-first,
       .cv-cell.cv-last {
         align-items: center;
-        padding: 3px 2px 4px;
+        padding: 4px 12px 5px 8px;
       }
 
       .cv-cell-value {
-        font-size: 19px;
+        font-size: 12px;
       }
 
       html.camera-view .cv-back {
-        top: calc(var(--cv-safe-top) + 96px);
+        top: calc(var(--cv-safe-top) + 86px);
       }
 
       html.camera-view .cv-clips {
-        top: calc(var(--cv-safe-top) + 148px);
+        top: calc(var(--cv-safe-top) + 138px);
       }
 
       html.camera-view .cv-lens-line:not([hidden]) {
-        font-size: 15px;
-        top: calc(var(--cv-safe-top) + 100px);
+        font-size: 10px;
+        top: calc(var(--cv-safe-top) + 84px);
       }
 
       .cv-cell-label {
-        font-size: 9px;
+        font-size: 8.5px;
         letter-spacing: 1.2px;
       }
 
@@ -22633,6 +22647,11 @@ std::string_view webControlPageHtml()
       chip.classList.toggle("writing", status === "WRITING");
       chip.classList.toggle("preroll", status === "PRE-ROLL");
       cvVu();
+      // Safari can show an MJPEG stream without a load event; the picture having a size is enough here.
+      const stream = document.getElementById("previewStream");
+      if (stream && stream.naturalWidth > 0 && !document.getElementById("previewOverlay").classList.contains("hidden")
+          && document.getElementById("previewOverlayLabel").textContent === "Waiting for live preview")
+        setPreviewOverlay(false, "", false);
       const dropSource = document.getElementById("droppedFrameBadge");
       const drop = document.getElementById("cvDropChip");
       drop.hidden = !dropSource || dropSource.hidden || !dropSource.textContent.trim();
