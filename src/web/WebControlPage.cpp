@@ -455,6 +455,7 @@ std::string_view webControlPageHtml()
       background: transparent;
       color: #ffffff;
       white-space: nowrap;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     }
 
     .cv-cell.cv-middle {
@@ -482,7 +483,7 @@ std::string_view webControlPageHtml()
       font-size: 11px;
       font-weight: 700;
       color: #ffffff;
-      text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.6);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
       pointer-events: none;
     }
 
@@ -734,6 +735,7 @@ std::string_view webControlPageHtml()
       gap: 10px;
       width: min(24vw, 190px);
       pointer-events: none;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     }
 
     html.camera-view .cv-left {
@@ -22513,7 +22515,7 @@ std::string_view webControlPageHtml()
       { key: "iso", label: "ISO", section: '[data-dual-tie="iso"]', value: () => cvBadge("isoBadge", /^ISO\s*/i) },
       { key: "shutter", label: "SHUTTER", section: '[data-dual-tie="shutter"]', value: () => cvActivePill("shutterOptions") },
       // Pinefeat adapter: IRIS and FOCUS between SHUTTER and WB, as on the HDMI, when the lens reports them.
-      { key: "iris", label: "IRIS", section: () => cvCard("lensIrisValue"),
+      { key: "iris", label: "IRIS", build: cvIrisPills,
         shown: () => cvLensOn() && typeof cameraView.lens.iris === "number" && cameraView.lens.iris > 0,
         value: () => lensFNumber(cameraView.lens.iris) },
       { key: "focus", label: "FOCUS", section: () => document.querySelector('.settings-card[data-search^="focus position"]'),
@@ -22530,6 +22532,33 @@ std::string_view webControlPageHtml()
         { label: "POWER", value: () => cvText("batteryValue"), sub: () => cvText("powerValue") },
       ],
     };
+
+    // IRIS: the lens's f-stops as pills (the Third stops list of Settings > Lens), like the other numbers.
+    function cvIrisPills() {
+      const grid = document.createElement("div");
+      grid.className = "pill-grid";
+      // The third stops within the lens's aperture range, as Settings > Lens > Third stops lists them.
+      const lens = cvLensOn() ? cameraView.lens : {};
+      const low = typeof lens.aperture_min === "number" && lens.aperture_min > 0 ? lens.aperture_min : 0;
+      const high = typeof lens.aperture_max === "number" && lens.aperture_max > 0 ? lens.aperture_max : 0;
+      const stops = low && high ? lensIrisStops.filter((stop) => stop >= low - 0.05 && stop <= high + 0.05) : [];
+      if (!stops.length) {
+        const note = document.createElement("span");
+        note.className = "subtle-note";
+        note.textContent = "Enter the lens's aperture range in Settings > Lens to list its f-stops here.";
+        return note;
+      }
+      const current = cvLensOn() && typeof cameraView.lens.iris === "number" ? cameraView.lens.iris : 0;
+      stops.forEach((stop) => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "pill-button" + (Math.abs(stop - current) < 0.05 ? " active" : "");
+        pill.textContent = "f/" + stop;
+        pill.addEventListener("click", () => { void lensSet({ iris: stop }); });
+        grid.appendChild(pill);
+      });
+      return grid;
+    }
 
     function cvLensOn() {
       return !!cameraView.lens && cameraView.lens.present === true;
@@ -22719,12 +22748,16 @@ std::string_view webControlPageHtml()
       cvCloseSheet();
       if (!reopen)
         return;
-      const section = typeof cell.section === "function" ? cell.section() : document.querySelector("#cameraStack " + cell.section);
-      if (!section)
-        return;
-      cameraView.home = document.createComment("camera view");
-      section.parentNode.insertBefore(cameraView.home, section);
-      document.getElementById("cvSheetBody").appendChild(section);
+      if (cell.build) {
+        document.getElementById("cvSheetBody").appendChild(cell.build());
+      } else {
+        const section = typeof cell.section === "function" ? cell.section() : document.querySelector("#cameraStack " + cell.section);
+        if (!section)
+          return;
+        cameraView.home = document.createComment("camera view");
+        section.parentNode.insertBefore(cameraView.home, section);
+        document.getElementById("cvSheetBody").appendChild(section);
+      }
       document.getElementById("cvSheetTitle").textContent = cell.label;
       document.getElementById("cvSheet").hidden = false;
       cameraView.open = cell;
@@ -22738,6 +22771,7 @@ std::string_view webControlPageHtml()
           cameraView.home.parentNode.insertBefore(section, cameraView.home);
         cameraView.home.remove();
       }
+      document.getElementById("cvSheetBody").textContent = "";
       cameraView.open = null;
       cameraView.home = null;
       document.getElementById("cvSheet").hidden = true;
