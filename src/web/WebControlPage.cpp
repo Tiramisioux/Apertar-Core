@@ -26225,8 +26225,10 @@ std::string_view webControlPageHtml()
         nav.classList.toggle("lens-nav-dim", !(snapshot && snapshot.lens && snapshot.lens.present === true));
     }
 
+    // The Lens panel in Settings, or its focus card in the camera view's FOCUS sheet.
     function lensPanelOpen() {
-      return state.settingsOpen && state.activeSettingsPanel === "lens";
+      return (state.settingsOpen && state.activeSettingsPanel === "lens")
+        || (cameraView.active && !!cameraView.open && cameraView.open.key === "focus");
     }
 
     function lensUsable(lens) {
@@ -26812,11 +26814,12 @@ std::string_view webControlPageHtml()
         renderLens();
       });
 
-      // One read a second while the panel is open; nothing while it is closed.
+      // Two reads a second while the panel is open, so the focus slider follows a focus pot or knob; nothing while
+      // it is closed.
       window.setInterval(() => {
         if (lensPanelOpen() && !document.hidden && !lensState.busy && !lensState.focusDragging)
           void lensRefresh();
-      }, 1000);
+      }, 500);
       renderLens();
     }
 
