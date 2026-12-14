@@ -572,26 +572,26 @@ std::string_view webControlPageHtml()
       position: absolute;
       left: 0;
       right: 0;
-      bottom: calc(var(--cv-safe-bottom) + 76px);
+      bottom: calc(var(--cv-safe-bottom) + 75px);
       z-index: 2;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
+      gap: 11px;
       pointer-events: none;
     }
 
     .cv-vu {
-      width: min(304px, 78vw);
-      height: 40px;
+      width: min(190px, 52vw);
+      height: 26px;
       box-sizing: border-box;
-      border-radius: 10px;
+      border-radius: 13px;
       background: rgba(0, 0, 0, 0.22);
       border: 1px solid rgba(255, 255, 255, 0.15);
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 0 12px 0 10px;
+      gap: 7px;
+      padding: 0 9px 0 3px;
     }
 
     .cv-vu[hidden] {
@@ -603,8 +603,8 @@ std::string_view webControlPageHtml()
     }
 
     .cv-vu-mic {
-      flex: 0 0 22px;
-      height: 22px;
+      flex: 0 0 20px;
+      height: 20px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.09);
       border: 1px solid rgba(255, 255, 255, 0.1);
@@ -614,16 +614,16 @@ std::string_view webControlPageHtml()
     }
 
     .cv-vu-mic img {
-      width: 13px;
-      height: 13px;
+      width: 11px;
+      height: 11px;
     }
 
     .cv-vu-bars {
       flex: 1;
-      height: 10px;
+      height: 8px;
       box-sizing: border-box;
-      padding: 2px;
-      border-radius: 3px;
+      padding: 1px;
+      border-radius: 4px;
       border: 1px solid rgba(255, 255, 255, 0.1);
       background: rgba(0, 0, 0, 0.06);
       display: flex;
@@ -983,7 +983,7 @@ std::string_view webControlPageHtml()
 
     @media (max-height: 430px) {
       html.camera-view .cv-chips {
-        bottom: calc(var(--cv-safe-bottom) + 66px);
+        bottom: calc(var(--cv-safe-bottom) + 65px);
       }
 
       html.camera-view .cv-stats {
