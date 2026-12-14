@@ -367,10 +367,14 @@ std::string_view webControlPageHtml()
       transform: scale(0.96);
     }
 
-    /* Camera view: the preview fills the screen, with the touch UI's camera page on top (top row FPS, ISO, SHUTTER,
-       WB and settings; FORMAT bottom left, MEDIA and POWER bottom right; clips, timecode and REC bottom centre).
+    /* Camera view: the preview fills the screen, with the touch UI's camera page on top (top row as the HDMI overlay:
+       FORMAT, FPS, ISO, SHUTTER, WB; RESOLUTION bottom left, MEDIA and POWER bottom right; clips, timecode and REC bottom centre).
        The settings button goes back to the menus. Sizes follow CameraPage.qml's compact layouts. */
     .cv-top,
+    .cv-clips,
+    .cv-lens-line,
+    .cv-res,
+    .cv-back,
     .cv-chips,
     .cv-stats,
     .cv-round,
@@ -419,107 +423,295 @@ std::string_view webControlPageHtml()
       z-index: 1000;
     }
 
+    /* The numbers as the HDMI overlay's top row (ExternalMonitorWindow.qml): FORMAT at the left end, WB at the right
+       end, FPS, ISO and SHUTTER spread around the centre; label over a bold value with a dark shadow, no boxes.
+       Each one opens its dropdown. RESOLUTION sits bottom left, as on the HDMI. */
     html.camera-view .cv-top {
       position: absolute;
       top: var(--cv-safe-top);
       left: var(--cv-safe-left);
       right: var(--cv-safe-right);
+      height: 56px;
       z-index: 3;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
+      justify-content: space-between;
+      align-items: flex-start;
     }
 
-    /* Each setting as a WebUI pill with a dropdown caret; the open one turns white, as a selected pill. */
     .cv-cell {
-      display: inline-flex;
-      align-items: baseline;
-      gap: 7px;
-      height: 42px;
-      padding: 0 14px 0 15px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(0, 0, 0, 0.68);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 3px 8px 4px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
       color: #ffffff;
       white-space: nowrap;
-      line-height: 42px;
+      text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.6);
+    }
+
+    .cv-cell.cv-middle {
+      align-items: center;
+    }
+
+    .cv-cell.cv-first,
+    .cv-cell.cv-last {
+      align-items: center;
+    }
+
+    .cv-cell[hidden] {
+      display: none;
+    }
+
+    /* Pinefeat lens line: focal length (and zoom range), centred under the top row as on the HDMI. */
+    html.camera-view .cv-lens-line:not([hidden]) {
+      display: block;
+      position: absolute;
+      top: calc(var(--cv-safe-top) + 58px);
+      left: 0;
+      right: 0;
+      z-index: 2;
+      text-align: center;
+      font-size: 20px;
+      font-weight: 700;
+      color: #ffffff;
+      text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.6);
+      pointer-events: none;
     }
 
     .cv-cell.open {
-      background: #ffffff;
-      border-color: rgba(255, 255, 255, 0.9);
-      color: #09090b;
+      background: rgba(255, 255, 255, 0.18);
     }
 
     .cv-cell-label {
       font-size: 11px;
-      letter-spacing: 1.5px;
-      opacity: 0.65;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: rgba(255, 255, 255, 0.72);
     }
 
     .cv-cell-value {
-      font-size: 17px;
-      font-weight: 600;
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 1.05;
       font-variant-numeric: tabular-nums;
     }
 
-    .cv-cell-value::after {
+    /* The arrow hangs right of the label, so the label alone is centred over the value. */
+    .cv-cell-label {
+      position: relative;
+    }
+
+    .cv-cell-label::after {
       content: "⌄";
-      margin-left: 6px;
-      font-weight: 400;
-      opacity: 0.75;
+      position: absolute;
+      left: 100%;
+      margin-left: 2px;
+      letter-spacing: 0;
+      opacity: 0.8;
     }
 
-    .cv-settings {
-      margin-left: auto;
-      width: 42px;
-      padding: 0;
-      justify-content: center;
+    html.camera-view .cv-res {
+      position: absolute;
+      display: flex;
+      left: var(--cv-safe-left);
+      top: auto;
+      bottom: var(--cv-safe-bottom);
+      align-items: flex-start;
+      z-index: 3;
+    }
+
+    .cv-res .cv-cell-value {
+      font-size: 22px;
+    }
+
+    html.camera-view .cv-back {
+      position: absolute;
+      right: var(--cv-safe-right);
+      top: calc(var(--cv-safe-top) + 62px);
+      z-index: 3;
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(0, 0, 0, 0.55);
+      display: flex;
       align-items: center;
+      justify-content: center;
     }
 
-    .cv-settings img {
+    .cv-back img {
       width: 22px;
       height: 22px;
     }
 
+    /* Bottom centre, as the HDMI's centre HUD: the audio meter panel, then the status pill (dot, READY / REC, the
+       dropped-frame count in its amber pill), above the timecode and REC. */
     html.camera-view .cv-chips {
       position: absolute;
-      top: calc(var(--cv-safe-top) + 52px);
       left: 0;
       right: 0;
+      bottom: calc(var(--cv-safe-bottom) + 84px);
       z-index: 2;
       display: flex;
-      justify-content: center;
+      flex-direction: column;
+      align-items: center;
       gap: 8px;
       pointer-events: none;
     }
 
-    .cv-chip {
+    .cv-vu {
+      width: min(304px, 78vw);
+      height: 40px;
+      box-sizing: border-box;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px 0 10px;
+    }
+
+    .cv-vu[hidden] {
+      display: none;
+    }
+
+    .cv-vu.recording {
+      border-color: rgba(251, 44, 54, 0.45);
+    }
+
+    .cv-vu-mic {
+      flex: 0 0 28px;
+      height: 28px;
       border-radius: 999px;
-      background: rgba(0, 0, 0, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      padding: 5px 12px;
-      font-size: 12px;
-      letter-spacing: 1.5px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .cv-vu-mic img {
+      width: 16px;
+      height: 16px;
+    }
+
+    .cv-vu-bars {
+      flex: 1;
+      height: 12px;
+      box-sizing: border-box;
+      padding: 2px;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(0, 0, 0, 0.06);
+      display: flex;
+      gap: 2px;
+    }
+
+    .cv-vu-bars span {
+      flex: 1;
+      border-radius: 1px;
+      background: #172126;
+      transition: background 0.095s ease-out;
+    }
+
+    .cv-vu-bars span.on { background: #4ce28f; }
+    .cv-vu-bars span.on.mid { background: #ffd55a; }
+    .cv-vu-bars span.on.high { background: #ff5d5d; }
+
+    .cv-chip {
+      height: 44px;
+      box-sizing: border-box;
+      border-radius: 22px;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(0, 0, 0, 0.44);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      transition: background 0.22s, border-color 0.22s;
+    }
+
+    .cv-chip-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: #00c951;
+    }
+
+    .cv-chip-text {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 1.8px;
       color: #ffffff;
+      text-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
     }
 
     .cv-chip.recording {
-      background: rgba(220, 38, 38, 0.85);
-      border-color: rgba(255, 120, 120, 0.6);
+      background: rgba(183, 18, 18, 0.5);
+      border-color: rgba(255, 102, 102, 0.4);
     }
 
+    .cv-chip.recording .cv-chip-dot {
+      background: #fb2c36;
+      box-shadow: 0 0 0 2px rgba(251, 44, 54, 0.22);
+    }
+
+    .cv-chip.nomedia {
+      background: rgba(107, 82, 0, 0.5);
+      border-color: rgba(255, 213, 74, 0.4);
+    }
+
+    .cv-chip.nomedia .cv-chip-dot,
+    .cv-chip.writing .cv-chip-dot {
+      background: #ffd54a;
+    }
+
+    .cv-chip.preroll {
+      background: rgba(18, 78, 183, 0.5);
+      border-color: rgba(43, 127, 255, 0.4);
+    }
+
+    .cv-chip.preroll .cv-chip-dot {
+      background: #2b7fff;
+    }
+
+    /* The HDMI's DroppedFrameWarning: amber count in a dark amber pill. */
     .cv-chip-drop {
-      background: rgba(245, 158, 11, 0.9);
-      color: #111111;
+      min-width: 30px;
+      height: 30px;
+      box-sizing: border-box;
+      padding: 0 9px;
+      border-radius: 15px;
+      background: rgba(59, 42, 19, 0.9);
+      border: 1px solid rgba(170, 121, 55, 0.75);
+      color: #ffd27a;
+      font-size: 17px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
-    .cv-chip[hidden] {
+    .cv-chip-drop[hidden] {
       display: none;
+    }
+
+    html.camera-view #vuMeter,
+    html.camera-view.cv-tap-record #recordButton {
+      display: none;
+    }
+
+    html.camera-view .cv-clips {
+      position: absolute;
+      right: var(--cv-safe-right);
+      top: calc(var(--cv-safe-top) + 114px);
+      z-index: 3;
+      width: 44px;
+      height: 44px;
     }
 
     html.camera-view .cv-stats {
@@ -651,7 +843,7 @@ std::string_view webControlPageHtml()
       z-index: 950;
       justify-content: center;
       align-items: flex-start;
-      padding: calc(max(12px, env(safe-area-inset-top)) + 54px) 12px 12px;
+      padding: calc(max(12px, env(safe-area-inset-top)) + 62px) 12px 12px;
       background: rgba(0, 0, 0, 0.35);
     }
 
@@ -684,12 +876,50 @@ std::string_view webControlPageHtml()
 
     /* Phone held upright: the picture in the middle, the controls in the black above and below it. */
     @media (max-aspect-ratio: 1/1) {
-      html.camera-view .cv-chips {
-        top: calc(var(--cv-safe-top) + 102px);
+      /* Upright: two rows of four, each number centred in its column. */
+      html.camera-view .cv-top {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        row-gap: 6px;
+        height: auto;
+      }
+
+      .cv-cell,
+      .cv-cell.cv-first,
+      .cv-cell.cv-last {
+        align-items: center;
+        padding: 3px 2px 4px;
+      }
+
+      .cv-cell-value {
+        font-size: 19px;
+      }
+
+      html.camera-view .cv-back {
+        top: calc(var(--cv-safe-top) + 96px);
+      }
+
+      html.camera-view .cv-clips {
+        top: calc(var(--cv-safe-top) + 148px);
+      }
+
+      html.camera-view .cv-lens-line:not([hidden]) {
+        font-size: 15px;
+        top: calc(var(--cv-safe-top) + 100px);
+      }
+
+      .cv-cell-label {
+        font-size: 9px;
+        letter-spacing: 1.2px;
+      }
+
+
+      html.camera-view .cv-res {
+        bottom: calc(var(--cv-safe-bottom) + 190px);
       }
 
       html.camera-view .cv-stats {
-        bottom: calc(var(--cv-safe-bottom) + 96px);
+        bottom: calc(var(--cv-safe-bottom) + 190px);
         width: 44vw;
       }
 
@@ -706,7 +936,7 @@ std::string_view webControlPageHtml()
       }
 
       html.camera-view .cv-sheet:not([hidden]) {
-        padding-top: calc(max(12px, env(safe-area-inset-top)) + 102px);
+        padding-top: calc(max(12px, env(safe-area-inset-top)) + 100px);
       }
     }
 
@@ -5855,9 +6085,22 @@ std::string_view webControlPageHtml()
 
             <!-- Camera view (top-bar button): the touch UI's camera page over the full-screen preview. -->
             <div class="cv-top" id="cvTop"></div>
+            <div class="cv-lens-line" id="cvLensLine" hidden></div>
+            <button class="cv-cell cv-res" id="cvRes" type="button" data-key="resolution"><span class="cv-cell-label">RESOLUTION</span><span class="cv-cell-value">--</span></button>
+            <button class="cv-back" id="cvBack" type="button" aria-label="Menus" title="Menus"><img src="/icons/settings.png" alt=""></button>
+            <button class="cv-round cv-clips" id="cvClipsButton" type="button" aria-label="Clips" title="Clips">
+              <img class="icon-image" src="/icons/folder.png" alt="">
+            </button>
             <div class="cv-chips" id="cvChips">
-              <span class="cv-chip" id="cvStatusChip">READY</span>
-              <span class="cv-chip cv-chip-drop" id="cvDropChip" hidden></span>
+              <div class="cv-vu" id="cvVu" hidden>
+                <span class="cv-vu-mic"><img id="cvVuMic" src="/icons/microphone.png" alt=""></span>
+                <span class="cv-vu-bars" id="cvVuBars"></span>
+              </div>
+              <div class="cv-chip" id="cvStatusChip">
+                <span class="cv-chip-dot"></span>
+                <span class="cv-chip-text" id="cvStatusText">READY</span>
+                <span class="cv-chip-drop" id="cvDropChip" hidden></span>
+              </div>
             </div>
             <div class="cv-stats cv-left" id="cvStatsLeft"></div>
             <div class="cv-stats cv-right" id="cvStatsRight"></div>
@@ -5882,9 +6125,6 @@ std::string_view webControlPageHtml()
             </div>
 
             <div class="preview-footer">
-              <button class="cv-round" id="cvClipsButton" type="button" aria-label="Clips" title="Clips">
-                <img class="icon-image" src="/icons/folder.png" alt="">
-              </button>
               <div class="footer-left">
                 <div class="vu-meter hidden" id="vuMeter" role="meter" aria-label="Audio input level"
                      aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="vu-bars" id="vuBars"></div></div>
@@ -6742,6 +6982,11 @@ std::string_view webControlPageHtml()
                 <span class="input-label">Audio recording outline</span>
                 <div class="pill-grid" id="settingsAudioRecordedOutlineOptions"></div>
                 <span class="subtle-note">A faint red outline on the audio meter when sound is recorded with the clips. Shown on the Touch UI and HDMI.</span>
+              </div>
+              <div class="field-stack" data-search="camera view tap record full screen iphone single tap start stop rec button">
+                <span class="input-label">Camera view: tap to record</span>
+                <div class="pill-grid" id="settingsCameraViewTapOptions"></div>
+                <span class="subtle-note">On: in the camera view a single tap on the picture starts and stops recording, and the REC button is hidden. Saved in this browser.</span>
               </div>
             </div>
 
@@ -18576,6 +18821,7 @@ std::string_view webControlPageHtml()
       document.getElementById("isoBadge").classList.toggle("system-value", isoSetByCamera(snapshot));
       {   // the lens, read only: f-number, focal length, and the focus distance when the camera screen is set to show it
         const lensText = lensBadgeText(snapshot.lens);
+        cameraView.lens = snapshot.lens || null;
         setText("lensBadge", lensText);
         document.getElementById("lensBadge").classList.toggle("hidden", lensText === "");
       }
@@ -19862,6 +20108,8 @@ std::string_view webControlPageHtml()
       Array.from(bars.children).forEach((segment, index) =>
         segment.classList.toggle("on", normalized >= (index + 1) / vuMeter.segments));
       meter.setAttribute("aria-valuenow", String(Math.round(normalized * 100)));
+      if (cameraView.active)
+        cvVu();
     }
 
     function updateVuMeter(snapshot) {
@@ -22251,22 +22499,52 @@ std::string_view webControlPageHtml()
     // values this page already shows, a tap opens that control's own section from Camera settings in a sheet, REC is
     // the page's record button, and the settings button goes back to the menus. Computers, Android and iPad also go
     // full screen; on iPhone the WebUI opened from its home-screen icon runs without Safari's bars.
-    const cameraView = { active: false, timer: 0, open: null, home: null, hintShown: false, lifted: [], viewport: "" };
+    const cameraView = { lens: null, active: false, timer: 0, open: null, home: null, hintShown: false, lifted: [], viewport: "" };
     const cvCells = [
+      { key: "format", label: "FORMAT", section: () => document.getElementById("settingsRecordFormatOptions"),
+        value: () => cvText("settingsRecordFormatValue").replace(/^CinemaDNG$/, "cDNG") },
       { key: "fps", label: "FPS", section: '[data-dual-tie="fps"]', value: () => cvBadge("fpsBadge", /\s*FPS$/i) },
       { key: "iso", label: "ISO", section: '[data-dual-tie="iso"]', value: () => cvBadge("isoBadge", /^ISO\s*/i) },
       { key: "shutter", label: "SHUTTER", section: '[data-dual-tie="shutter"]', value: () => cvActivePill("shutterOptions") },
+      // Pinefeat adapter: IRIS and FOCUS between SHUTTER and WB, as on the HDMI, when the lens reports them.
+      { key: "iris", label: "IRIS", section: () => cvCard("lensIrisValue"),
+        shown: () => cvLensOn() && typeof cameraView.lens.iris === "number" && cameraView.lens.iris > 0,
+        value: () => lensFNumber(cameraView.lens.iris) },
+      { key: "focus", label: "FOCUS", section: () => document.querySelector('.settings-card[data-search^="focus position"]'),
+        shown: () => cvLensOn() && lensDistanceBracket(cameraView.lens) !== "",
+        value: () => lensDistanceBracket(cameraView.lens) },
       { key: "wb", label: "WB", section: '[data-dual-tie="wb"]', value: () => cvBadge("wbBadge", /^WB\s*/i) },
+      { key: "resolution", label: "RESOLUTION", section: '[data-dual-tie="resolution"]', value: () => cvText("resolutionBadge"), bottom: true },
     ];
     const cvLines = {
       cvStatsLeft: [
-        { label: "FORMAT", value: () => cvText("resolutionBadge"), sub: () => cvActivePill("resolutionOptions", true) },
       ],
       cvStatsRight: [
         { label: "MEDIA", value: () => cvText("settingsMediaTimeLeftValue"), sub: () => cvText("settingsMediaTypeValue") },
         { label: "POWER", value: () => cvText("batteryValue"), sub: () => cvText("powerValue") },
       ],
     };
+
+    function cvLensOn() {
+      return !!cameraView.lens && cameraView.lens.present === true;
+    }
+
+    function cvCard(id) {
+      const el = document.getElementById(id);
+      return el ? el.closest(".settings-card") : null;
+    }
+
+    function cvLensLine() {
+      if (!cvLensOn())
+        return "";
+      const lens = cameraView.lens;
+      if (typeof lens.focal_length_mm === "number" && lens.focal_length_mm > 0)
+        return lensBadgeMm(lens.focal_length_mm) + " mm";
+      if (typeof lens.focal_min_mm === "number" && typeof lens.focal_max_mm === "number" && lens.focal_min_mm > 0)
+        return lens.focal_min_mm === lens.focal_max_mm ? lensBadgeMm(lens.focal_min_mm) + " mm"
+          : lensBadgeMm(lens.focal_min_mm) + "\u2013" + lensBadgeMm(lens.focal_max_mm) + " mm";
+      return "";
+    }
 
     function cvText(id) {
       const el = document.getElementById(id);
@@ -22295,24 +22573,20 @@ std::string_view webControlPageHtml()
       const top = document.getElementById("cvTop");
       if (top.childElementCount)
         return;
-      cvCells.forEach((cell) => {
+      cvCells.filter((cell) => !cell.bottom).forEach((cell) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "cv-cell";
         button.dataset.key = cell.key;
         button.innerHTML = '<span class="cv-cell-label"></span><span class="cv-cell-value">--</span>';
         button.firstChild.textContent = cell.label;
-        button.addEventListener("click", () => cvToggleSheet(cell));
         top.appendChild(button);
       });
-      const back = document.createElement("button");
-      back.type = "button";
-      back.className = "cv-cell cv-settings";
-      back.setAttribute("aria-label", "Menus");
-      back.title = "Menus";
-      back.innerHTML = '<img src="/icons/settings.png" alt="">';
-      back.addEventListener("click", () => setCameraView(false));
-      top.appendChild(back);
+      document.querySelectorAll(".cv-cell[data-key]").forEach((button) => {
+        const cell = cvCells.find((item) => item.key === button.dataset.key);
+        button.addEventListener("click", () => cvToggleSheet(cell));
+      });
+      document.getElementById("cvBack").addEventListener("click", () => setCameraView(false));
       Object.keys(cvLines).forEach((hostId) => {
         const host = document.getElementById(hostId);
         cvLines[hostId].forEach(() => {
@@ -22324,10 +22598,24 @@ std::string_view webControlPageHtml()
     }
 
     function cvRefresh() {
-      document.querySelectorAll("#cvTop .cv-cell[data-key]").forEach((button, index) => {
-        button.lastChild.textContent = cvCells[index].value();
-        button.classList.toggle("open", !!cameraView.open && cameraView.open.key === cvCells[index].key);
+      document.querySelectorAll(".cv-cell[data-key]").forEach((button) => {
+        const cell = cvCells.find((item) => item.key === button.dataset.key);
+        button.hidden = !!cell.shown && !cell.shown();
+        if (!button.hidden)
+          button.lastChild.textContent = cell.value();
+        button.classList.toggle("open", !!cameraView.open && cameraView.open.key === cell.key);
       });
+      const shownTop = Array.from(document.querySelectorAll("#cvTop .cv-cell")).filter((button) => !button.hidden);
+      shownTop.forEach((button, index) => {
+        button.classList.toggle("cv-first", index === 0);
+        button.classList.toggle("cv-last", index === shownTop.length - 1);
+        button.classList.toggle("cv-middle", index > 0 && index < shownTop.length - 1);
+      });
+      const lensLine = cvLensLine();
+      const lensHost = document.getElementById("cvLensLine");
+      lensHost.hidden = lensLine === "";
+      lensHost.textContent = lensLine;
+      document.getElementById("previewStage").classList.toggle("cv-has-lens", lensLine !== "");
       Object.keys(cvLines).forEach((hostId) => {
         Array.from(document.getElementById(hostId).children).forEach((line, index) => {
           const spec = cvLines[hostId][index];
@@ -22339,8 +22627,12 @@ std::string_view webControlPageHtml()
       });
       const status = cvText("recordingStatus");
       const chip = document.getElementById("cvStatusChip");
-      chip.textContent = status;
-      chip.classList.toggle("recording", document.getElementById("recordButton").classList.contains("recording"));
+      document.getElementById("cvStatusText").textContent = status;
+      chip.classList.toggle("recording", status === "REC" || status === "TIMELAPSE" || status === "SOUND REC");
+      chip.classList.toggle("nomedia", status === "NO MEDIA" || status === "MEDIA REMOVED");
+      chip.classList.toggle("writing", status === "WRITING");
+      chip.classList.toggle("preroll", status === "PRE-ROLL");
+      cvVu();
       const dropSource = document.getElementById("droppedFrameBadge");
       const drop = document.getElementById("cvDropChip");
       drop.hidden = !dropSource || dropSource.hidden || !dropSource.textContent.trim();
@@ -22348,12 +22640,75 @@ std::string_view webControlPageHtml()
       document.getElementById("cvClipsButton").disabled = document.getElementById("recordButton").classList.contains("recording");
     }
 
+    // Settings > Monitoring > Camera view: tap to record (this browser only, as the dual-view choice).
+    function cvTapRecord() {
+      try {
+        return window.localStorage.getItem("apertarCameraViewTapRecord") === "1";
+      } catch (error) {
+        return false;
+      }
+    }
+
+    function renderCameraViewTapOptions() {
+      const host = document.getElementById("settingsCameraViewTapOptions");
+      if (!host)
+        return;
+      const on = cvTapRecord();
+      document.documentElement.classList.toggle("cv-tap-record", on);
+      host.innerHTML = "";
+      [["Off", false], ["On", true]].forEach(([label, value]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "pill-button" + (value === on ? " active" : "");
+        button.textContent = label;
+        button.addEventListener("click", () => {
+          try {
+            window.localStorage.setItem("apertarCameraViewTapRecord", value ? "1" : "0");
+          } catch (error) {
+          }
+          renderCameraViewTapOptions();
+          showToast(value ? "Camera view: a tap on the picture starts and stops recording." : "Camera view: recording from the REC button.", false);
+        });
+        host.appendChild(button);
+      });
+    }
+
+    function cvPictureTap(event) {
+      if (!cameraView.active || !cvTapRecord())
+        return;
+      if (event.target.closest("button, input, select, a, .cv-sheet, .cv-cell, .cv-chips, .preview-footer"))
+        return;
+      if (cameraView.open) {
+        cvCloseSheet();
+        return;
+      }
+      toggleRecord();
+    }
+
+    function cvVu() {
+      // The audio meter as the HDMI's panel, shown with the page's meter; 18 segments, red outline while sound records.
+      const meter = document.getElementById("vuMeter");
+      const vu = document.getElementById("cvVu");
+      vu.hidden = !meter || meter.classList.contains("hidden");
+      vu.classList.toggle("recording", !!meter && meter.classList.contains("recording"));
+      const vuBars = document.getElementById("cvVuBars");
+      if (vuBars.children.length !== 18)
+        for (let index = 0; index < 18; index++) {
+          const threshold = (index + 1) / 18;
+          const segment = document.createElement("span");
+          segment.className = threshold > 0.84 ? "high" : (threshold > 0.62 ? "mid" : "");
+          vuBars.appendChild(segment);
+        }
+      const level = meter ? (Number(meter.getAttribute("aria-valuenow")) || 0) / 100 : 0;
+      Array.from(vuBars.children).forEach((segment, index) => segment.classList.toggle("on", level >= (index + 1) / 18));
+    }
+
     function cvToggleSheet(cell) {
       const reopen = !cameraView.open || cameraView.open.key !== cell.key;
       cvCloseSheet();
       if (!reopen)
         return;
-      const section = document.querySelector("#cameraStack " + cell.section);
+      const section = typeof cell.section === "function" ? cell.section() : document.querySelector("#cameraStack " + cell.section);
       if (!section)
         return;
       cameraView.home = document.createComment("camera view");
@@ -26532,6 +26887,8 @@ std::string_view webControlPageHtml()
           setMediaBrowserOpen(true);
         });
         document.getElementById("cvSheetDone").addEventListener("click", cvCloseSheet);
+        document.getElementById("previewStage").addEventListener("click", cvPictureTap);
+        renderCameraViewTapOptions();
         document.getElementById("cvSheet").addEventListener("click", (event) => {
           if (event.target.id === "cvSheet")
             cvCloseSheet();
