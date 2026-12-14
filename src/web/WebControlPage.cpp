@@ -989,15 +989,17 @@ std::string_view webControlPageHtml()
       }
 
       html.camera-view.cv-tap-record .cv-chips {
-        bottom: calc(var(--cv-safe-bottom) + 79px);
+        bottom: calc(var(--cv-safe-bottom) + 71px);
       }
 
+      /* Upright: a smaller pill, so it fits between RESOLUTION and REMOTE on the bottom line. */
       html.camera-view .time-card {
-        padding: 0 14px;
+        height: 32px;
+        padding: 0 11px;
       }
 
       html.camera-view .timecode-value {
-        font-size: 18px;
+        font-size: 15px;
       }
 
       html.camera-view .cv-sheet:not([hidden]) {
