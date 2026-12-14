@@ -4,15 +4,13 @@
 // when the tuning file has an "rpi.af" section, and the stock imx477 files have none. withLensAf() keeps a copy of the
 // tuning file with the section added, the way previewTuningPath() keeps one without tdn. The section is built from the
 // working lens's calibration (Pinefeat's calibrate tool prints the same numbers): its "map" (inverse focus distance in
-// m^-1, lens position, ...) and "step_frames". Core loads the copy whenever such a lens is mounted, in every AF mode.
-// Once started, the algorithm writes its lens position to the board on every frame, in manual mode too, so Core moves
-// focus through libcamera's LensPosition (inverseDistanceAt) while the camera runs; a write to the board alone returns
-// to the algorithm's position on the next frame.
+// m^-1, lens position, ...) and "step_frames". Core loads the copy whenever such a lens is mounted, in every AF mode: in
+// manual mode the algorithm leaves the lens alone (it moves it only after an AF trigger or in continuous mode, and Core
+// sends no LensPosition), so Core's own focus and the lens buttons work as before.
 
 #include "camera/TuningTdnStrip.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <optional>
@@ -43,27 +41,6 @@ inline std::optional<LensAf> currentLensAf()
     if (af && (af->map.size() < 4 || af->map.size() % 2 != 0))
         return std::nullopt;
     return af;
-}
-
-// The inverse distance (m^-1) that puts the lens at a board position, from the map: libcamera's LensPosition for a
-// manual move. A position outside the map gives the map's nearest end.
-inline std::optional<double> inverseDistanceAt(const LensAf &af, double position)
-{
-    const std::vector<double> &map = af.map;
-    if (map.size() < 4 || map.size() % 2 != 0)
-        return std::nullopt;
-    double best = map[0];
-    double bestGap = std::abs(position - map[1]);
-    for (size_t i = 0; i + 3 < map.size(); i += 2) {
-        const double d0 = map[i], p0 = map[i + 1], d1 = map[i + 2], p1 = map[i + 3];
-        if (p0 != p1 && position >= std::min(p0, p1) && position <= std::max(p0, p1))
-            return d0 + (position - p0) * (d1 - d0) / (p1 - p0);
-        if (std::abs(position - p1) < bestGap) {
-            bestGap = std::abs(position - p1);
-            best = d1;
-        }
-    }
-    return best;
 }
 
 namespace af_detail {
