@@ -1963,6 +1963,8 @@ struct SharedUiSettingsSnapshot
     int standbyTimeoutSeconds = 0;
     bool standbyUsbPowerOff = false;
     std::vector<std::string> favoritesOrder;
+    std::string hotspotSsid = "Apertar";          // the touch UI's defaults (WifiBridge.cpp)
+    std::string hotspotPassword = "apertarcam";
     // T33: the operator's value lists (empty = the built-in list), free stepping on the
     // hardware controls, and flicker-free shutter angles for the local mains frequency.
     std::vector<double> isoSteps;
@@ -2213,6 +2215,12 @@ SharedUiSettingsSnapshot readSharedUiSettings()
                 snapshot.standbyTimeoutSeconds = static_cast<int>(std::clamp(*parsed, 0.0, 86400.0));
         } else if (key == "standbyUsbPowerOff") {
             snapshot.standbyUsbPowerOff = parseUiSettingsBool(value, false);
+        } else if (key == "hotspotSsid") {
+            if (!trimAscii(value).empty())
+                snapshot.hotspotSsid = trimAscii(value);
+        } else if (key == "hotspotPassword") {
+            if (value.size() >= 8)
+                snapshot.hotspotPassword = value;
         } else if (key == "favoritesOrder") {
             snapshot.favoritesOrder = parseFavoritesOrderValue(value);
         } else if (key == "isoSteps") {
@@ -10546,6 +10554,9 @@ std::string ApertarCoreApp::buildWebStateJson() const
         << ",\"recording_fault\":\"" << escapeJson(camera_.recordingFaultName()) << "\""
         << ",\"network_transport\":\"" << escapeJson(network.transport) << "\""
         << ",\"network_host\":\"" << escapeJson(network.hostLabel) << "\""
+        << ",\"hotspot_ssid\":\"" << escapeJson(uiSettings.hotspotSsid) << "\""
+        << ",\"web_port\":" << options_.webPort
+        << ",\"remotes\":" << remotesJson()
         << ",\"lens\":" << lens_.summaryJson()
         << ",\"system\":{"
         << "\"cpu_usage_percent\":" << jsonNumberOrNull(cpuUsagePercent, 1)
@@ -14322,6 +14333,344 @@ std::string ApertarCoreApp::testInputReply(const ControlCommand &command)
     return errorReply(command.id, "test_input: no control " + section + " " + key + " in the saved file.");
 }
 
+// ---------------------------------------------------------------------------------------------------- M5Stick remotes
+// remote_hello: a stick (apertar-remote firmware 2) says who it is and how its battery is. Kept in a table by id, never
+// written to the file. The reply tells the stick its name, whether it is in use, its switches and the camera's state.
+// Runs before commandMutex_ like test_input: a hello must not wait behind a take's flush.
+std::string ApertarCoreApp::remoteHelloReply(const ControlCommand &command)
+{
+    const std::string id = command.string("id").value_or("");
+    if (!remotes::validId(id))
+        return errorReply(command.id, "remote_hello needs id= (12 hex digits).");
+    auto text = [&](const char *key) { return command.string(key).value_or(""); };
+    auto integer = [&](const char *key, int fallback) {
+        const auto v = command.string(key);
+        if (!v) return fallback;
+        try { return std::stoi(*v); } catch (...) { return fallback; }
+    };
+    remotes::Seen seen;
+    seen.id = id;
+    seen.suggested = text("name").substr(0, 20);
+    seen.board = text("board").substr(0, 24);
+    seen.firmware = text("firmware").substr(0, 12);
+    seen.inputs = text("inputs").substr(0, 80);
+    seen.grove = text("grove").substr(0, 16);
+    seen.ip = text("ip").substr(0, 40);
+    seen.rssi = integer("rssi", 0);
+    seen.batteryMv = integer("battery_mv", 0);
+    seen.batteryPercent = integer("battery_percent", -1);
+    seen.minutesLeft = integer("minutes_left", -1);
+    seen.usb = parseUiSettingsBool(text("usb"), false);
+    seen.charging = parseUiSettingsBool(text("charging"), false);
+    seen.stayAwake = parseUiSettingsBool(text("stay_awake"), false);
+    seen.at = std::chrono::steady_clock::now();
+
+    const hwconf::Document doc = hwconf::parse(hardware::configStore().info().text);
+    const auto names = remotes::namesById(doc);
+    const auto named = names.find(id);
+    const bool used = remotes::sectionEnabled(doc) && named != names.end();
+    const remotes::Setup setup = remotes::setupFor(doc, used ? named->second : seen.suggested);
+
+    std::string action;
+    {
+        std::lock_guard<std::mutex> lock(remotesMutex_);
+        const bool fresh = remotesSeen_.find(id) == remotesSeen_.end();
+        remotesSeen_[id] = seen;
+        if (fresh)
+            std::cerr << "M5Stick remote " << id << " (" << seen.suggested << ") at " << seen.ip << (used ? ", in use as " + named->second : ", not named") << '\n';
+        if (used) {
+            const auto queued = remoteActions_.find(remotes::keyPrefix(named->second));
+            if (queued != remoteActions_.end()) {
+                action = queued->second;
+                // Every stick of the name gets it: drop it once one has taken it and a second has passed.
+                remoteActions_.erase(queued);
+            }
+        }
+    }
+    const bool standby = camera_.state() == CameraState::Standby;
+    std::ostringstream body;
+    body << "\"name\":\"" << escapeJson(used ? named->second : seen.suggested) << "\""
+         << ",\"used\":" << (used ? "true" : "false")
+         << ",\"tally\":" << (setup.tally ? "true" : "false")
+         << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
+         << ",\"grove\":\"" << escapeJson(setup.grove) << "\""
+         << ",\"recording\":" << (camera_.isRecording() ? "true" : "false")
+         << ",\"standby\":" << (standby ? "true" : "false")
+         << ",\"focus_peaking_enabled\":" << (readSharedUiSettings().focusPeakingEnabled ? "true" : "false");
+    if (!action.empty())
+        body << ",\"local\":\"" << escapeJson(action) << "\"";
+    return okReply(command.id, body.str());
+}
+
+// remote_input: id= (a stick) or name= (the WebUI's Test), input=a|b|g32|g33|enc0..3|pot0..1, then gesture=press|single|
+// double|triple|hold|cw|ccw (steps= for turns) or value=0..4095 (pots). Runs what the file holds for that input, through
+// the same path as the GPIO and NeoRotary inputs. remote_battery is the stick's own: the reply says local=battery.
+std::string ApertarCoreApp::remoteInputReply(const ControlCommand &command)
+{
+    const hwconf::Document doc = hwconf::parse(hardware::configStore().info().text);
+    if (!remotes::sectionEnabled(doc))
+        return errorReply(command.id, "M5Stick remotes are switched off: switch them on and save first.");
+    std::string name = command.string("name").value_or("");
+    if (const auto id = command.string("id")) {
+        const auto names = remotes::namesById(doc);
+        const auto it = names.find(*id);
+        if (it == names.end())
+            return errorReply(command.id, "Name this remote in the WebUI first.");
+        name = it->second;
+    }
+    if (name.empty())
+        return errorReply(command.id, "remote_input needs id= or name=.");
+    const std::string input = command.string("input").value_or("");
+    if (!remotes::knownInput(input))
+        return errorReply(command.id, "Unknown input " + input + ".");
+    const std::string prefix = remotes::keyPrefix(name);
+    const remotes::Setup setup = remotes::setupFor(doc, name);
+
+    // A pot: the value through the Grove analog mapping ([grove_analog] a0 keys: target, _min, _max, _step, _mode).
+    if (remotes::potInput(input)) {
+        const auto raw = command.number("value");
+        if (!raw || !std::isfinite(*raw))
+            return errorReply(command.id, "A pot sends value=0..4095.");
+        const auto target = remotes::value(doc, name, input);
+        if (!target || *target == "none")
+            return okReply(command.id, "\"action\":\"none\"");
+        GroveAnalogInput::AnalogEvent event;
+        event.target = hardware::actions::canonicalAnalogTarget(*target);
+        if (event.target.empty())
+            return okReply(command.id, "\"action\":\"none\"");
+        event.raw = static_cast<int>(std::clamp(*raw, 0.0, 4095.0));
+        event.normalized = event.raw / 4095.0;
+        auto number = [&](const char *suffix) {
+            const auto v = remotes::value(doc, name, input + suffix);
+            if (!v) return std::numeric_limits<double>::quiet_NaN();
+            try { return std::stod(*v); } catch (...) { return std::numeric_limits<double>::quiet_NaN(); }
+        };
+        event.minValue = number("_min");
+        event.maxValue = number("_max");
+        event.step = number("_step");
+        event.usePresets = remotes::value(doc, name, input + "_mode").value_or("") == "preset";
+        noteInputSeen("m5_remote|" + prefix + "_" + input);
+        handleHardwareAnalogInput(event);
+        return okReply(command.id, "\"action\":\"" + escapeJson(event.target) + "\"");
+    }
+
+    const std::string gesture = command.string("gesture").value_or("");
+    const auto suffix = remotes::gestureSuffix(gesture);
+    if (!suffix)
+        return errorReply(command.id, "gesture must be press, single, double, triple, hold, cw or ccw.");
+    const bool turn = gesture == "cw" || gesture == "ccw";
+    if (turn && !remotes::encoderInput(input))
+        return errorReply(command.id, input + " has no turns.");
+
+    // A NeoRotary 4 on the stick that works like the camera's: its keys in [neorotary4] (encoderN_press for Press).
+    std::string section = std::string(remotes::kSection);
+    std::string key = prefix + "_" + input + *suffix;
+    const bool neo = remotes::encoderInput(input) && (setup.grove == "auto" || setup.grove == "neorotary4");
+    if (neo && setup.neorotary4 == "camera") {
+        section = "neorotary4";
+        key = "encoder" + input.substr(3) + (suffix->empty() ? std::string("_press") : *suffix);
+    }
+    const auto assigned = hwconf::valueOf(doc, section, key);
+    noteInputSeen(section + "|" + key);
+    if (!assigned || assigned->empty() || *assigned == "none")
+        return okReply(command.id, "\"action\":\"none\",\"text\":\"NOT SET\"");
+
+    // remote_battery: the stick shows its battery screen; the rest of a list still runs on the camera.
+    std::string actions;
+    bool battery = false;
+    {
+        std::stringstream list(*assigned);
+        std::string item;
+        while (std::getline(list, item, ',')) {
+            const std::string token = hardware::actions::normalizeToken(item);
+            if (token == "remote_battery")
+                battery = true;
+            else if (!token.empty())
+                actions += (actions.empty() ? "" : ",") + item;
+        }
+    }
+    if (!actions.empty()) {
+        int times = 1;
+        if (turn) {
+            const auto steps = command.number("steps");
+            times = steps && std::isfinite(*steps) ? std::clamp(static_cast<int>(*steps), 1, 20) : 1;
+        }
+        for (int i = 0; i < times; ++i)
+            handleHardwareInputAction(actions, !turn);   // a turn does not wake from standby, as on the knob
+    }
+    std::string body = "\"action\":\"" + escapeJson(*assigned) + "\",\"section\":\"" + escapeJson(section) + "\",\"key\":\"" +
+                       escapeJson(key) + "\"";
+    if (battery)
+        body += ",\"local\":\"battery\"";
+    return okReply(command.id, body);
+}
+
+// list_remotes (and get_state's remotes): every stick heard from or named in the file, with its battery.
+std::string ApertarCoreApp::remotesJson() const
+{
+    const hwconf::Document doc = hwconf::parse(hardware::configStore().info().text);
+    const auto names = remotes::namesById(doc);
+    const bool enabled = remotes::sectionEnabled(doc);
+    std::map<std::string, remotes::Seen> seen;
+    {
+        std::lock_guard<std::mutex> lock(remotesMutex_);
+        seen = remotesSeen_;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    std::ostringstream out;
+    out << "[";
+    bool first = true;
+    auto one = [&](const std::string &id, const remotes::Seen *s) {
+        const auto named = names.find(id);
+        const bool used = enabled && named != names.end();
+        const remotes::Setup setup = remotes::setupFor(doc, used ? named->second : (s ? s->suggested : std::string()));
+        out << (first ? "" : ",") << "{\"id\":\"" << id << "\""
+            << ",\"name\":\"" << escapeJson(named != names.end() ? named->second : std::string()) << "\""
+            << ",\"suggested\":\"" << escapeJson(s ? s->suggested : std::string()) << "\""
+            << ",\"used\":" << (used ? "true" : "false");
+        first = false;
+        if (s) {
+            const long long ago = std::chrono::duration_cast<std::chrono::seconds>(now - s->at).count();
+            // A stick reports every minute: three missed reports and it counts as gone.
+            out << ",\"connected\":" << (ago <= 200 ? "true" : "false") << ",\"last_seen_s\":" << ago
+                << ",\"ip\":\"" << escapeJson(s->ip) << "\",\"board\":\"" << escapeJson(s->board) << "\""
+                << ",\"firmware\":\"" << escapeJson(s->firmware) << "\",\"inputs\":\"" << escapeJson(s->inputs) << "\""
+                << ",\"grove_found\":\"" << escapeJson(s->grove) << "\",\"rssi\":" << s->rssi
+                << ",\"battery_mv\":" << s->batteryMv << ",\"battery_percent\":" << s->batteryPercent
+                << ",\"minutes_left\":" << s->minutesLeft << ",\"usb\":" << (s->usb ? "true" : "false")
+                << ",\"charging\":" << (s->charging ? "true" : "false");
+        } else {
+            out << ",\"connected\":false,\"last_seen_s\":null";
+        }
+        out << ",\"tally\":" << (setup.tally ? "true" : "false") << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
+            << ",\"hdmi_battery\":\"" << setup.hdmiBattery << "\""
+            << ",\"grove\":\"" << escapeJson(setup.grove) << "\",\"neorotary4\":\"" << escapeJson(setup.neorotary4) << "\"}";
+    };
+    for (const auto &[id, s] : seen)
+        one(id, &s);
+    for (const auto &[id, name] : names)
+        if (seen.find(id) == seen.end())
+            one(id, nullptr);
+    out << "]";
+    return out.str();
+}
+
+// set_remote: id= name= names a stick (name=none: not in use); name= with any of tally, stay_awake (true|false), hdmi_battery (off|percent|time)
+// (true|false), grove (auto|none|buttons|pot|pots|encoder|neorotary4), neorotary4 (camera|own) sets that name's switches;
+// name= field=<input><suffix> value=<actions> assigns an input (a_single=record_toggle; value=none or empty removes it);
+// name= action=identify|battery: queued for the stick's next hello. Through the store like set_buffer_mode.
+std::string ApertarCoreApp::setRemoteReply(const ControlCommand &command)
+{
+    std::vector<hwconf::Edit> edits;
+    const std::string name = command.string("name").value_or("");
+    if (const auto id = command.string("id")) {
+        if (!remotes::validId(*id))
+            return errorReply(command.id, "id is the stick's 12 hex digits.");
+        if (name.empty() || name == "none")
+            edits.push_back({hwconf::Edit::Op::Unset, "m5_remote", "stick_" + *id, ""});
+        else if (!remotes::validName(name))
+            return errorReply(command.id, "A name is 1 to 20 of a-z, 0-9 and -.");
+        else
+            edits.push_back({hwconf::Edit::Op::Set, "m5_remote", "stick_" + *id, name});
+    } else {
+        if (!remotes::validName(name))
+            return errorReply(command.id, "set_remote needs name= (and id= to name a stick).");
+        if (const auto action = command.string("action")) {
+            if (*action != "identify" && *action != "battery")
+                return errorReply(command.id, "action is identify or battery.");
+            std::lock_guard<std::mutex> lock(remotesMutex_);
+            remoteActions_[remotes::keyPrefix(name)] = *action;
+            return okReply(command.id, "\"queued\":\"" + escapeJson(*action) + "\"");
+        }
+        const std::string prefix = remotes::keyPrefix(name);
+        if (const auto h = command.string("hdmi_battery")) {
+            const auto parsed = boolFieldValue(*h);
+            if (*h != "off" && *h != "percent" && *h != "time" && !parsed)
+                return errorReply(command.id, "hdmi_battery is off, percent or time.");
+            const std::string mode = (*h == "percent" || *h == "time") ? *h : (*h == "off" || !*parsed) ? "off" : "percent";
+            edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_hdmi_battery", mode});
+        }
+        for (const char *flag : {"tally", "stay_awake"}) {
+            if (const auto v = command.string(flag)) {
+                const auto parsed = boolFieldValue(*v);
+                if (!parsed)
+                    return errorReply(command.id, std::string(flag) + " must be true or false.");
+                edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_" + flag, *parsed ? "true" : "false"});
+            }
+        }
+        if (const auto g = command.string("grove")) {
+            if (!remotes::inList(*g, remotes::kGroveModes))
+                return errorReply(command.id, "grove is auto, none, buttons, pot, pots, encoder or neorotary4.");
+            edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_grove", *g});
+        }
+        if (const auto n = command.string("neorotary4")) {
+            if (*n != "camera" && *n != "own")
+                return errorReply(command.id, "neorotary4 is camera or own.");
+            edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_neorotary4", *n});
+        }
+        if (const auto field = command.string("field")) {
+            if (!remotes::knownField(*field) || remotes::inList(*field, remotes::kSettings))
+                return errorReply(command.id, "Unknown input field " + *field + ".");
+            const std::string value = trimAscii(command.string("value").value_or(""));
+            if (value.find_first_of("#;\n\r=") != std::string::npos)
+                return errorReply(command.id, "A value cannot hold # ; = or a line break.");
+            if (value.empty() || value == "none")
+                edits.push_back({hwconf::Edit::Op::Unset, "m5_remote", prefix + "_" + *field, ""});
+            else
+                edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_" + *field, value});
+        }
+    }
+    if (edits.empty())
+        return errorReply(command.id, "set_remote: nothing to change.");
+    hardware::HardwareConfigStore &store = hardware::configStore();
+    const std::string base = command.string("base").value_or("");
+    hardware::StoreFlags flags;
+    flags.backup = true;
+    const hardware::StoreResult result = store.edit(base.empty() ? store.currentRevision() : base, edits,
+                                                    command.string("by").value_or("api"), flags, hardwareConfigFacts());
+    if (!result.ok)
+        return errorReply(command.id, result.error);
+    return okReply(command.id, "\"revision\":\"" + escapeJson(result.revision) + "\",\"written\":" +
+                                   (result.written ? "true" : "false") + ",\"remotes\":" + remotesJson());
+}
+
+// set_hotspot ssid= password=: the camera's own Wi-Fi network, in UI.conf (hotspotSsid, hotspotPassword: the keys the
+// touch UI's Wi-Fi page writes and the network helper reads every 10 s). When the hotspot runs it restarts under the
+// new name 2 s after this reply, so the page that asked gets its answer first; devices then join the new network.
+std::string ApertarCoreApp::setHotspotReply(const ControlCommand &command)
+{
+    const std::string ssid = trimAscii(command.string("ssid").value_or(""));
+    const auto password = command.string("password");
+    if (ssid.empty() || ssid.size() > 32)
+        return errorReply(command.id, "A hotspot name is 1 to 32 characters.");
+    for (const char c : ssid)
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == ' '))
+            return errorReply(command.id, "A hotspot name uses letters, digits, space, - _ and .");
+    std::vector<std::pair<std::string, std::string>> updates{{"hotspotSsid", ssid}};
+    if (password && !password->empty()) {
+        if (password->size() < 8 || password->size() > 63)
+            return errorReply(command.id, "A hotspot password is 8 to 63 characters.");
+        for (const char c : *password)
+            if (c < 0x21 || c > 0x7e || c == '\'' || c == '"' || c == '\\')
+                return errorReply(command.id, "A hotspot password uses letters, digits and symbols other than quotes and \\.");
+        updates.emplace_back("hotspotPassword", *password);
+    }
+    if (!updateSharedUiGeneralSettings(updates))
+        return errorReply(command.id, "Could not save the hotspot settings.");
+    const auto active = runShellCommandCapture("/usr/bin/timeout 5s nmcli -t -f NAME connection show --active 2>/dev/null");
+    const bool running = active.output.find("Apertar Hotspot") != std::string::npos;
+    if (running) {
+        const std::string pass = password && !password->empty() ? *password : readSharedUiSettings().hotspotPassword;
+        std::thread([ssid, pass]() {
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+            runShellCommandCapture("/usr/bin/timeout 10s nmcli connection delete 'Apertar Hotspot' >/dev/null 2>&1");
+            runShellCommandCapture("/usr/bin/timeout 25s nmcli --wait 20 device wifi hotspot con-name 'Apertar Hotspot' ssid " +
+                                   shellQuote(ssid) + " password " + shellQuote(pass) + " >/dev/null 2>&1");
+        }).detach();
+    }
+    return okReply(command.id, "\"hotspot_ssid\":\"" + escapeJson(ssid) + "\",\"restarting\":" + (running ? "true" : "false"));
+}
+
 std::string ApertarCoreApp::buildHardwareConfigFileJson()
 {
     const std::filesystem::path path = editableHardwareConfigPath();
@@ -14412,6 +14761,17 @@ std::string ApertarCoreApp::handleCommand(const ControlCommand &command)
     // The WebUI's Try and Remote controls: the actions are commands that take the command lock themselves.
     if (command.name == "test_input")
         return testInputReply(command);
+    // M5Stick remotes and the hotspot: their own locks (the hardware store, remotesMutex_, UI.conf's), not commandMutex_.
+    if (command.name == "remote_hello")
+        return remoteHelloReply(command);
+    if (command.name == "remote_input")
+        return remoteInputReply(command);
+    if (command.name == "list_remotes")
+        return okReply(command.id, "\"remotes\":" + remotesJson());
+    if (command.name == "set_remote")
+        return setRemoteReply(command);
+    if (command.name == "set_hotspot")
+        return setHotspotReply(command);
     // Record pressed while the safety-stop thread drains the previous take (it holds commandMutex_ and the controller
     // mutex for that): cut the flush short BEFORE waiting for the lock. The queue's own mutex is all this needs, so the
     // drain ends as soon as the writers have finished the frames they already hold, and the lock below frees up.

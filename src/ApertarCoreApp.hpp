@@ -10,6 +10,7 @@
 #include "hardware/NeoRotary4Input.hpp"
 #include "hardware/Pcf8574Input.hpp"
 #include "hardware/RecordingIndicatorOutput.hpp"
+#include "hardware/RemoteSticks.hpp"
 #include "hardware/TriggerOutput.hpp"
 #include "ipc/CommandClasses.hpp"
 #include "ipc/ControlClient.hpp"
@@ -130,6 +131,13 @@ private:
     // --camera names a secondary (not "" or cam0): the role gate of design 3.3 applies.
     bool secondaryRole() const;
     std::string testInputReply(const ControlCommand &command);
+    // M5Stick remotes (RemoteSticks.hpp): hello and inputs from the sticks, the list, the settings, queued actions.
+    std::string remoteHelloReply(const ControlCommand &command);
+    std::string remoteInputReply(const ControlCommand &command);
+    std::string setRemoteReply(const ControlCommand &command);
+    std::string remotesJson() const;
+    // The camera's hotspot name and password (UI.conf, the touch UI's keys), applied at once when the hotspot runs.
+    std::string setHotspotReply(const ControlCommand &command);
     std::string gpioPeripheralJson(const hwconf::Document &doc);
     std::string i2cPeripheralJson(const hwconf::Document &doc, const std::string &section, const std::string &title,
                                   int defaultAddress, bool coreOn, const std::string &error);
@@ -282,6 +290,9 @@ private:
     std::string lastInput_;
     uint64_t lastInputSeq_ = 0;
     std::chrono::steady_clock::time_point lastInputAt_{};
+    mutable std::mutex remotesMutex_;
+    std::map<std::string, remotes::Seen> remotesSeen_;        // id -> last hello
+    std::map<std::string, std::string> remoteActions_;        // key prefix of a name -> action for its next hello
     std::string soundRecordingFolder_;
 
     std::atomic<bool> running_{false};

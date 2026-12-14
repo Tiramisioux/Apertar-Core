@@ -2,6 +2,7 @@
 // The text of ~/apertar-hardware.conf as lines, the canonical names Core writes, key-level edits that
 // keep every other byte, the per-key merge check, a line diff, and the validator. Pure: no I/O.
 #include "hardware/ActionCatalog.hpp"
+#include "hardware/RemoteKeys.hpp"
 #include "util/BufferBudget.hpp"
 #include "util/StoragePreroll.hpp"
 
@@ -55,6 +56,7 @@ inline constexpr SectionInfo kSections[] = {
     {"gpio_encoders", "gpio_encoders,grove_encoders", false, ValueRule::FirstMark, -1, false, false, true},
     {"gpio_switches", "gpio_switches", false, ValueRule::FirstMark, -1, false, false, true},
     {"grove_analog", "grove_analog,grove_adc,analog_controls", true, ValueRule::FirstMark, 1, true, false, true},
+    {"m5_remote", "m5_remote,m5_remotes,m5stick,remote_sticks", false, ValueRule::FirstMark, -1, true, false, true},
     {"camera", "camera", false, ValueRule::Other, -1, false, false, false},
     {"lens", "lens", false, ValueRule::Other, -1, false, false, false},
     {"imu", "imu", false, ValueRule::FirstMark, -1, true, false, true},
@@ -480,6 +482,7 @@ inline bool knownKey(std::string_view section, std::string_view key)
     if (section == "recording_indicator" || section == "trigger_output")
         return in({"enabled", "target", "chip", "line", "pcf_pin", "bus", "address", "active_high", "open_drain"}) ||
             (section == "trigger_output" && in({"pulse_ms", "events"}));
+    if (section == "m5_remote") return remotes::knownKey(key);   // M5Stick remotes: RemoteKeys.hpp
     if (section == "ina219" || section == "cfexpress_hat") return in({"enabled", "bus", "address"});
     if (section == "imu") return in({"enabled", "driver"});
     if (const auto *info = sectionInfo(section); info && info->device) return in({"enabled", "bus", "address", "orientation"});

@@ -4276,7 +4276,74 @@ std::string_view webControlPageHtml()
       color: var(--muted);
     }
 
-    #remoteControlsRows .pill-button {
+    .remote-subhead {
+      margin: 4px 0 18px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    #remoteSticksBlock {
+      margin-top: 22px;
+    }
+
+    #remoteSticksRows .select-topline {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .m5-stick, .m5-setup {
+      display: grid;
+      gap: 8px;
+      padding: 12px 0;
+      border-top: 1px solid #27272a;
+    }
+
+    .m5-stick-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .m5-setup-title {
+      margin: 6px 0 2px;
+      font-size: 15px;
+    }
+
+    .m5-switches {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+    }
+
+    .m5-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .m5-row-label {
+      min-width: 110px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .m5-row .settings-select, .m5-row .settings-input {
+      flex: 1 1 180px;
+      min-width: 0;
+    }
+
+    .m5-row .m5-number {
+      flex: 0 1 100px;
+    }
+
+    #remoteControlsRows .pill-button, #remoteSticksRows .pill-button {
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
@@ -5525,8 +5592,14 @@ std::string_view webControlPageHtml()
               </div>
               <h2 class="section-title">Remote controls</h2>
             </div>
+            <div class="remote-subhead">Hardware</div>
             <p class="remote-note">Use the camera's buttons, switches and knobs from here: each one runs what the control does, as saved. Hold an arrow to keep turning.</p>
             <div class="stack" id="remoteControlsRows"></div>
+            <div id="remoteSticksBlock" hidden>
+              <div class="remote-subhead">Remotes</div>
+              <p class="remote-note">M5Stick remotes on the camera's Wi-Fi: battery, time left, and what their buttons and knobs do, to try from here.</p>
+              <div class="stack" id="remoteSticksRows"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -6309,6 +6382,11 @@ std::string_view webControlPageHtml()
                   <label class="input-label" for="settingsExternalMonitorOrientationSelect">Orientation</label>
                   <select class="settings-select" id="settingsExternalMonitorOrientationSelect"></select>
                 </div>
+                <div class="field-stack field-span-2" id="hdmiRemoteBatteryRow" hidden>
+                  <span class="input-label">Remote battery</span>
+                  <div class="stack" id="hdmiRemoteBatteryRows"></div>
+                  <span class="subtle-note">Each M5Stick remote's battery, left of the drive's minutes remaining, as a percent or as minutes left (USB on USB power): REMOTE with one remote, R0, R1 and so on with several.</span>
+                </div>
               </div>
             </div>
 
@@ -7043,6 +7121,18 @@ std::string_view webControlPageHtml()
                 <span class="subtle-note">Follow preview records the cameras the HDMI views show.</span>
               </section>
             </div>
+
+            <div class="settings-card" id="m5RemotesCard" data-search="hardware remote remotes m5stick m5 stick wifi wireless tally battery sleep stay awake neorotary grove pot encoder knob hdmi">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">M5Stick remotes</h3>
+                  <p class="settings-card-copy">Wi-Fi remotes running apertar-remote. A remote works once it has a name here. Remotes with the same name share one setup and work together, for example one on the top handle and one on the side handle. Each change saves at once.</p>
+                </div>
+                <div class="online-pill" id="m5RemotesPill">None yet</div>
+              </div>
+              <div id="m5RemotesBody"></div>
+              <div class="subtle-note" id="m5RemotesLastInput"></div>
+            </div>
           </section>
 
           <section class="settings-panel" data-panel="steps">
@@ -7085,6 +7175,29 @@ std::string_view webControlPageHtml()
               <div class="settings-action-row">
                 <button class="primary-button" id="applyDateTimeButton" type="button">Apply Date &amp; Time</button>
                 <span class="subtle-note">Writes the system clock and RTC with the selected timezone.</span>
+              </div>
+            </div>
+
+            <div class="settings-card" id="settingsHotspotCard" data-search="system hotspot wifi wi-fi network name ssid password port remote">
+              <div class="settings-card-head">
+                <div>
+                  <h3 class="settings-card-title">Camera Wi-Fi</h3>
+                  <p class="settings-card-copy">The network the camera opens when it has no other Wi-Fi. Give each camera on a set its own name, so its remotes, phones and laptops join the right camera.</p>
+                </div>
+              </div>
+              <div class="settings-field-grid">
+                <div class="field-stack field-span-2">
+                  <label class="input-label" for="settingsHotspotSsid">Network name</label>
+                  <input class="settings-input" id="settingsHotspotSsid" type="text" maxlength="32" autocomplete="off" />
+                </div>
+                <div class="field-stack field-span-2">
+                  <label class="input-label" for="settingsHotspotPassword">Password</label>
+                  <input class="settings-input" id="settingsHotspotPassword" type="password" maxlength="63" placeholder="Unchanged" autocomplete="new-password" />
+                </div>
+              </div>
+              <div class="settings-action-row">
+                <button class="primary-button" id="applyHotspotButton" type="button">Apply Wi-Fi</button>
+                <span class="subtle-note">The hotspot restarts under the new name; devices on it join the new network. <span id="settingsHotspotPort">WebUI port: 8000.</span></span>
               </div>
             </div>
 
@@ -18022,6 +18135,8 @@ std::string_view webControlPageHtml()
 
       setText("networkHost", snapshot.network_host || window.location.host || window.location.hostname);
       setText("networkTransport", snapshot.network_transport || "Wi-Fi / Ethernet");
+      m5RemotesFromSnapshot(snapshot);
+      hotspotFromSnapshot(snapshot);
       setText("webDateTimePill", formatWebDateTimePill(localDateTimeValue));
       // A buffer safety stop is no take any more, though `recording` stays true until the buffer has drained.
       const bufferStopped = snapshot.buffer_safety_stop === true || frameBufferBar.safetyStop === true;
@@ -19639,7 +19754,7 @@ std::string_view webControlPageHtml()
       select.className = "settings-select";
       const none = document.createElement("option");
       none.value = "none";
-      none.textContent = "Nothing";
+      none.textContent = "None";
       select.appendChild(none);
       let known = value === "" || value === "none";
       controlsActionGroups(isTurn).forEach((group) => {
@@ -19754,11 +19869,11 @@ std::string_view webControlPageHtml()
         .map((action) => ({ up: action.id, down: action.id.replace(/_up$/, "_down"),
           label: familyLabels[action.id.replace(/_up$/, "")] || action.label.replace(/ up$/i, "").replace(/ [+-].*$/, "") }));
     }
-    // A turn value in words: "Nothing", an action's label, or a group's labels joined with +.
+    // A turn value in words: "None", an action's label, or a group's labels joined with +.
     function controlsValueText(value) {
       const catalog = (controlsState.catalog && controlsState.catalog.actions) || [];
       if (!value || value === "none")
-        return "Nothing";
+        return "None";
       return String(value).split(",").map((token) => {
         const found = catalog.find((action) => action.id === token.trim());
         return found ? found.label : token.trim();
@@ -20002,7 +20117,7 @@ std::string_view webControlPageHtml()
         const add = (value, text) => { const option = document.createElement("option"); option.value = value; option.textContent = text; turn.appendChild(option); };
         if (custom)
           add("__current__", "Each direction: \u25B6 " + controlsValueText(cw) + ", \u25C0 " + controlsValueText(ccw));
-        add("none", "Nothing");
+        add("none", "None");
         pairs.forEach((pair) => {
           add(pair.up + "|" + pair.down, pair.label + " (clockwise up)");
           add(pair.down + "|" + pair.up, pair.label + " (clockwise down)");
@@ -21101,6 +21216,628 @@ std::string_view webControlPageHtml()
       }
     }
 
+    // ------------------------------------------------------------------------------------------------ M5Stick remotes
+    // Wi-Fi remotes running apertar-remote (Core: RemoteSticks.hpp). The list comes with every state (snapshot.remotes);
+    // what each input does is [m5_remote] in the hardware file, written through set_remote. A remote works once it has a
+    // name; remotes with the same name share one setup and act together.
+    const m5Remotes = { list: [], doc: null, neo: null, signature: "", lastInputSeq: -1, loading: false };
+    const m5Gestures = [["", "Press"], ["_single", "Single click"], ["_double", "Double click"], ["_triple", "Triple click"], ["_hold", "Hold 3 s"]];
+    const m5InputLabels = { a: "Front button (A)", b: "Side button (B)", g32: "Grove button G32", g33: "Grove button G33",
+      enc0: "Knob 1", enc1: "Knob 2", enc2: "Knob 3", enc3: "Knob 4", pot0: "Pot 1", pot1: "Pot 2" };
+    const m5GroveOptions = [["auto", "Finds a NeoRotary 4"], ["none", "None"], ["buttons", "Two buttons (G32, G33)"],
+      ["pot", "One pot (G33)"], ["pots", "Two pots (G32, G33)"], ["encoder", "Rotary encoder (A G32, B G33)"], ["neorotary4", "NeoRotary 4"]];
+    const m5AnalogTargets = [["iso", "ISO"], ["fps", "FPS"], ["shutter", "Shutter"], ["wb", "White balance"], ["resolution", "Resolution"],
+      ["focus_peaking_threshold", "Focus peaking level"], ["zebra_threshold", "Zebra level"], ["input_volume", "Input volume"],
+      ["headphone_volume", "Headphone volume"], ["camera_controls_opacity", "Controls opacity"], ["preview_wipe", "Preview wipe"],
+      ["preview_opacity", "Preview opacity"], ["lens_focus", "Lens focus"], ["lens_iris", "Lens iris"]];
+
+    function m5Prefix(name) {
+      return String(name || "").trim().toLowerCase().replace(/[-. ]/g, "_");
+    }
+
+    // One section of the hardware file as key -> value (keys as Core reads them: lower case, - as _).
+    function m5Section(text, wanted) {
+      const out = {};
+      let section = "";
+      String(text || "").split("\n").forEach((raw) => {
+        const line = raw.trim();
+        if (!line || line[0] === "#" || line[0] === ";")
+          return;
+        if (line[0] === "[") {
+          section = line.slice(1, line.indexOf("]")).trim().toLowerCase().replace(/[-. ]/g, "_");
+          return;
+        }
+        const eq = line.indexOf("=");
+        if (eq < 0 || section !== wanted)
+          return;
+        let value = line.slice(eq + 1);
+        const mark = value.search(/\s[#;]/);
+        if (mark >= 0)
+          value = value.slice(0, mark);
+        out[line.slice(0, eq).trim().toLowerCase().replace(/[-. ]/g, "_")] = value.trim();
+      });
+      return out;
+    }
+
+    async function m5LoadDoc() {
+      if (m5Remotes.loading)
+        return;
+      m5Remotes.loading = true;
+      try {
+        const [payload, catalog] = await Promise.all([
+          fetch("/api/config", { cache: "no-store" }).then((response) => response.json()),
+          controlsState.catalog ? Promise.resolve(null) : controlsCall({ cmd: "list_actions" }),
+        ]);
+        if (catalog && catalog.ok)
+          controlsState.catalog = catalog;
+        if (payload && payload.ok) {
+          m5Remotes.doc = m5Section(payload.text || "", "m5_remote");
+          m5Remotes.neo = m5Section(payload.text || "", "neorotary4");
+        }
+      } catch (error) {
+        // the next snapshot tries again
+      } finally {
+        m5Remotes.loading = false;
+      }
+      m5Remotes.signature = "";
+      renderM5Remotes();
+      renderRemoteSticks();
+    }
+
+    // R0, R1, ...: a remote's place among the remotes in use, in Core's order, as the HDMI overlay labels them.
+    // With one remote in use it is plain REMOTE there, and no number here.
+    function m5Number(remote) {
+      const used = m5Remotes.list.filter((candidate) => candidate.used);
+      const index = used.findIndex((candidate) => candidate.id === remote.id);
+      return index < 0 || used.length < 2 ? "" : "R" + index;
+    }
+
+    function m5Title(remote) {
+      if (!remote.used)
+        return "New remote " + remote.id.slice(-4);
+      const number = m5Number(remote);
+      return number ? number + " · " + remote.name : remote.name;
+    }
+
+    function m5Ago(seconds) {
+      return seconds < 90 ? seconds + " s ago" : Math.round(seconds / 60) + " min ago";
+    }
+
+    // "78 % · about 42 min left · seen 12 s ago"
+    function m5StatusText(remote) {
+      if (remote.last_seen_s === null || remote.last_seen_s === undefined)
+        return "Waiting for it to report";
+      const parts = [];
+      if (remote.battery_percent >= 0)
+        parts.push(remote.battery_percent + " %");
+      if (remote.charging)
+        parts.push("charging");
+      else if (remote.usb)
+        parts.push("on USB power");
+      else if (remote.minutes_left >= 0)
+        parts.push("about " + remote.minutes_left + " min left");
+      parts.push((remote.connected ? "seen " : "last seen ") + m5Ago(remote.last_seen_s));
+      return parts.join(" · ");
+    }
+
+    function m5Value(name, field) {
+      const doc = m5Remotes.doc || {};
+      const value = doc[m5Prefix(name) + "_" + field];
+      return value === undefined ? "" : value;
+    }
+
+    function m5Flag(name, field, fallback) {
+      const value = m5Value(name, field).toLowerCase();
+      if (value === "")
+        return fallback;
+      return ["1", "true", "on", "yes"].includes(value);
+    }
+
+    // The inputs a name offers: what its remotes report, and what its Grove setting adds.
+    function m5InputsFor(name) {
+      const inputs = new Set(["a", "b"]);
+      m5Remotes.list.filter((remote) => remote.name === name).forEach((remote) =>
+        String(remote.inputs || "").split(",").filter(Boolean).forEach((input) => inputs.add(input.trim())));
+      const grove = m5Value(name, "grove") || "auto";
+      const extra = { buttons: ["g32", "g33"], pot: ["pot0"], pots: ["pot0", "pot1"], encoder: ["enc0"], neorotary4: ["enc0", "enc1", "enc2", "enc3"] };
+      (extra[grove] || []).forEach((input) => inputs.add(input));
+      const order = ["a", "b", "g32", "g33", "enc0", "enc1", "enc2", "enc3", "pot0", "pot1"];
+      return order.filter((input) => inputs.has(input));
+    }
+
+    function m5ActionLabel(value) {
+      if (!value || value === "none")
+        return "None";
+      const catalog = (controlsState.catalog && controlsState.catalog.actions) || [];
+      return value.split(",").map((token) => {
+        const id = token.trim();
+        if (id === "remote_battery")
+          return "Battery screen";
+        const found = catalog.find((action) => action.id === id);
+        return found ? found.label : id;
+      }).join(" + ");
+    }
+
+    async function m5Call(payload, done) {
+      let result;
+      try {
+        result = await controlsCall(payload);
+      } catch (error) {
+        result = { ok: false, error: "Core did not answer." };
+      }
+      if (!result.ok)
+        showToast(result.error || "Could not save it.", true);
+      else if (done)
+        showToast(done, false);
+      if (result.ok && payload.cmd === "set_remote")
+        await m5LoadDoc();
+      return result;
+    }
+
+    function m5Select(name, field, isTurn) {
+      const value = m5Value(name, field);
+      const select = document.createElement("select");
+      select.className = "settings-select";
+      const add = (parent, id, text) => {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = text;
+        parent.appendChild(option);
+      };
+      add(select, "none", "None");
+      let known = value === "" || value === "none";
+      controlsActionGroups(isTurn).forEach((group) => {
+        const optgroup = document.createElement("optgroup");
+        optgroup.label = group.name;
+        group.actions.forEach((action) => {
+          add(optgroup, action.id, action.label);
+          if (action.id === value)
+            known = true;
+        });
+        select.appendChild(optgroup);
+      });
+      if (!isTurn) {
+        const optgroup = document.createElement("optgroup");
+        optgroup.label = "On the remote";
+        add(optgroup, "remote_battery", "Battery screen");
+        select.appendChild(optgroup);
+        known = known || value === "remote_battery";
+      }
+      if (!known)
+        add(select, value, m5ActionLabel(value));
+      select.value = value === "" ? "none" : value;
+      select.addEventListener("change", () => m5Call({ cmd: "set_remote", name: name, field: field, value: select.value, by: "webui" }, "Saved."));
+      return select;
+    }
+
+    function m5TestButton(name, input, gesture, text) {
+      const button = document.createElement("button");
+      button.className = "secondary-button preset-action controls-try";
+      button.type = "button";
+      button.textContent = text || "Test";
+      button.addEventListener("click", async () => {
+        const result = await m5Call({ cmd: "remote_input", name: name, input: input, gesture: gesture });
+        if (result.ok)
+          showToast(result.local === "battery" ? "Battery screen: on the remote." : m5ActionLabel(result.action) + ": sent.", false);
+      });
+      return button;
+    }
+
+    function m5Row(labelText, controls) {
+      const row = document.createElement("div");
+      row.className = "m5-row";
+      const label = document.createElement("span");
+      label.className = "m5-row-label";
+      label.textContent = labelText;
+      row.appendChild(label);
+      controls.forEach((control) => row.appendChild(control));
+      return row;
+    }
+
+    function m5Toggle(name, field, title, fallback, note) {
+      const block = document.createElement("section");
+      block.className = "select-block";
+      const top = document.createElement("div");
+      top.className = "select-topline";
+      const label = document.createElement("span");
+      label.textContent = title;
+      top.appendChild(label);
+      block.appendChild(top);
+      const grid = document.createElement("div");
+      grid.className = "pill-grid";
+      block.appendChild(grid);
+      buildOptionButtonsInto(grid, toggleOptions, formatToggleLabel(m5Flag(name, field, fallback)), (value) => {
+        const payload = { cmd: "set_remote", name: name, by: "webui" };
+        payload[field] = value === "On" ? "true" : "false";
+        void m5Call(payload, title + ": " + value + ".");
+      });
+      if (note) {
+        const span = document.createElement("span");
+        span.className = "subtle-note";
+        span.textContent = note;
+        block.appendChild(span);
+      }
+      return block;
+    }
+
+    // Settings > Hardware > M5Stick remotes.
+    function renderM5Remotes() {
+      const host = document.getElementById("m5RemotesBody");
+      const pill = document.getElementById("m5RemotesPill");
+      if (!host)
+        return;
+      const list = m5Remotes.list;
+      const connected = list.filter((remote) => remote.connected).length;
+      if (pill) {
+        pill.textContent = connected > 0 ? connected + " connected" : list.length > 0 ? "Not connected" : "None yet";
+        pill.classList.toggle("online", connected > 0);
+      }
+      host.textContent = "";
+      if (list.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "controls-row-detail";
+        empty.textContent = "Switch on a remote on the camera's Wi-Fi: it appears here within a few seconds.";
+        host.appendChild(empty);
+        return;
+      }
+
+      // Every remote: its id and battery, a name field, Use / Rename / Stop using, Identify.
+      const sticks = document.createElement("section");
+      sticks.className = "select-block";
+      const top = document.createElement("div");
+      top.className = "select-topline";
+      top.innerHTML = "<span>Remotes on the network</span>";
+      sticks.appendChild(top);
+      list.forEach((remote) => {
+        const box = document.createElement("div");
+        box.className = "m5-stick";
+        const head = document.createElement("div");
+        head.className = "m5-stick-head";
+        const title = document.createElement("strong");
+        title.textContent = m5Title(remote);
+        const status = document.createElement("span");
+        status.className = "subtle-note";
+        status.dataset.m5Status = remote.id;
+        status.textContent = m5StatusText(remote);
+        head.appendChild(title);
+        head.appendChild(status);
+        box.appendChild(head);
+        const detail = document.createElement("div");
+        detail.className = "subtle-note";
+        detail.textContent = "ID " + remote.id + (remote.ip ? " · " + remote.ip : "") + (remote.firmware ? " · firmware " + remote.firmware : "") +
+          (remote.grove_found && remote.grove_found !== "auto" && remote.grove_found !== "none" ? " · Grove: " + remote.grove_found : "");
+        box.appendChild(detail);
+        const input = document.createElement("input");
+        input.className = "settings-input";
+        input.type = "text";
+        input.maxLength = 20;
+        input.placeholder = "Name, for example top-handle";
+        input.value = remote.name || remote.suggested || "";
+        const use = document.createElement("button");
+        use.className = "primary-button";
+        use.type = "button";
+        use.textContent = remote.used ? "Rename" : "Use";
+        use.addEventListener("click", () => {
+          const name = input.value.trim().toLowerCase();
+          void m5Call({ cmd: "set_remote", id: remote.id, name: name, by: "webui" }, (remote.used ? "Renamed to " : "In use as ") + name + ".");
+        });
+        const controls = [input, use];
+        if (remote.used) {
+          const stop = document.createElement("button");
+          stop.className = "secondary-button";
+          stop.type = "button";
+          stop.textContent = "Stop using";
+          stop.addEventListener("click", () => m5Call({ cmd: "set_remote", id: remote.id, name: "none", by: "webui" }, "The remote rests until it has a name again."));
+          controls.push(stop);
+          const identify = document.createElement("button");
+          identify.className = "secondary-button";
+          identify.type = "button";
+          identify.textContent = "Identify";
+          identify.addEventListener("click", () => m5Call({ cmd: "set_remote", name: remote.name, action: "identify" },
+            "The remote flashes at its next report (at once with its screen on, else within a minute)."));
+          controls.push(identify);
+        }
+        box.appendChild(m5Row("Name", controls));
+        sticks.appendChild(box);
+      });
+      host.appendChild(sticks);
+
+      // One setup per name.
+      const names = [...new Set(list.filter((remote) => remote.used && remote.name).map((remote) => remote.name))];
+      names.forEach((name) => {
+        const card = document.createElement("div");
+        card.className = "m5-setup";
+        const heading = document.createElement("h4");
+        heading.className = "m5-setup-title";
+        const members = list.filter((remote) => remote.name === name).length;
+        const numbers = list.filter((remote) => remote.name === name).map(m5Number).filter(Boolean).join(", ");
+        heading.textContent = name + (numbers ? " (" + numbers + ")" : "") + (members > 1 ? " · " + members + " remotes, working together" : "");
+        card.appendChild(heading);
+        const switches = document.createElement("div");
+        switches.className = "m5-switches";
+        switches.appendChild(m5Toggle(name, "tally", "Tally light", true, "Red LED while the camera records."));
+        switches.appendChild(m5Toggle(name, "stay_awake", "Stay awake", false, "Wi-Fi at full speed all the time, for use on USB power. Off: the remote sleeps between uses and wakes at a press."));
+        card.appendChild(switches);
+
+        const grove = m5Value(name, "grove") || "auto";
+        const groveSelect = document.createElement("select");
+        groveSelect.className = "settings-select";
+        m5GroveOptions.forEach(([value, text]) => {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = text;
+          groveSelect.appendChild(option);
+        });
+        groveSelect.value = grove;
+        groveSelect.addEventListener("change", () => m5Call({ cmd: "set_remote", name: name, grove: groveSelect.value, by: "webui" }, "Saved: the remote switches at its next report."));
+        card.appendChild(m5Row("Grove port", [groveSelect]));
+        const neoMode = m5Value(name, "neorotary4") || "camera";
+        const hasKnobs = m5InputsFor(name).some((input) => /^enc/.test(input));
+        const neoKnobs = grove === "auto" || grove === "neorotary4";
+        if (hasKnobs && neoKnobs) {
+          const neoGrid = document.createElement("div");
+          neoGrid.className = "pill-grid";
+          buildOptionButtonsInto(neoGrid, [{ value: "camera", label: "Like the camera's knobs" }, { value: "own", label: "Own settings" }], neoMode,
+            (value) => m5Call({ cmd: "set_remote", name: name, neorotary4: value, by: "webui" }, "Saved."));
+          card.appendChild(m5Row("NeoRotary 4", [neoGrid]));
+        }
+
+        m5InputsFor(name).forEach((input) => {
+          const block = document.createElement("section");
+          block.className = "select-block m5-input";
+          const knob = /^enc/.test(input);
+          const pot = /^pot/.test(input);
+          const head = document.createElement("div");
+          head.className = "select-topline";
+          head.innerHTML = "<span></span>";
+          head.firstChild.textContent = m5InputLabels[input] || input;
+          block.appendChild(head);
+          if (pot) {
+            const target = document.createElement("select");
+            target.className = "settings-select";
+            [["none", "None"]].concat(m5AnalogTargets).forEach(([value, text]) => {
+              const option = document.createElement("option");
+              option.value = value;
+              option.textContent = text;
+              target.appendChild(option);
+            });
+            target.value = m5Value(name, input) || "none";
+            target.addEventListener("change", () => m5Call({ cmd: "set_remote", name: name, field: input, value: target.value, by: "webui" }, "Saved."));
+            const range = ["_min", "_max", "_step"].map((suffix) => {
+              const box = document.createElement("input");
+              box.className = "settings-input m5-number";
+              box.type = "number";
+              box.placeholder = suffix.slice(1);
+              box.value = m5Value(name, input + suffix);
+              box.addEventListener("change", () => m5Call({ cmd: "set_remote", name: name, field: input + suffix, value: box.value, by: "webui" }, "Saved."));
+              return box;
+            });
+            block.appendChild(m5Row("Turns", [target]));
+            block.appendChild(m5Row("Range and step", range));
+          } else if (knob && neoKnobs && neoMode === "camera") {
+            const note = document.createElement("span");
+            note.className = "subtle-note";
+            note.textContent = "Works like the camera's NeoRotary 4 knob " + (Number(input.slice(3)) + 1) + " (Controls card).";
+            block.appendChild(note);
+            block.appendChild(m5Row("Try", [m5TestButton(name, input, "ccw", "◀"), m5TestButton(name, input, "press", "Press"), m5TestButton(name, input, "cw", "▶")]));
+          } else {
+            if (knob) {
+              block.appendChild(m5Row("Turn right", [m5Select(name, input + "_cw", true), m5TestButton(name, input, "cw")]));
+              block.appendChild(m5Row("Turn left", [m5Select(name, input + "_ccw", true), m5TestButton(name, input, "ccw")]));
+            }
+            m5Gestures.forEach(([suffix, text]) => {
+              const gesture = suffix === "" ? "press" : suffix.slice(1);
+              block.appendChild(m5Row(text, [m5Select(name, input + suffix, false), m5TestButton(name, input, gesture)]));
+            });
+          }
+          card.appendChild(block);
+        });
+        host.appendChild(card);
+      });
+    }
+
+    // Settings > Monitoring > External monitor: per remote name, its battery on the HDMI overlay (hdmi_battery).
+    function renderHdmiRemoteBattery() {
+      const row = document.getElementById("hdmiRemoteBatteryRow");
+      const host = document.getElementById("hdmiRemoteBatteryRows");
+      if (!row || !host)
+        return;
+      const names = [...new Set(m5Remotes.list.filter((remote) => remote.used && remote.name).map((remote) => remote.name))];
+      row.hidden = names.length === 0;
+      host.textContent = "";
+      names.forEach((name) => {
+        const remote = m5Remotes.list.find((candidate) => candidate.name === name);
+        const numbers = m5Remotes.list.filter((candidate) => candidate.name === name).map(m5Number).filter(Boolean).join(", ");
+        const grid = document.createElement("div");
+        grid.className = "pill-grid";
+        const modes = [{ value: "off", label: "Off" }, { value: "percent", label: "Percent" }, { value: "time", label: "Time left" }];
+        const current = remote.hdmi_battery === true ? "percent" : (remote.hdmi_battery || "off");
+        buildOptionButtonsInto(grid, modes, current, (value) =>
+          m5Call({ cmd: "set_remote", name: name, hdmi_battery: value, by: "webui" },
+            "Remote battery on HDMI: " + modes.find((mode) => mode.value === value).label + "."));
+        host.appendChild(m5Row(numbers ? numbers + " · " + name : name, [grid]));
+      });
+    }
+
+    // Main page, Remote controls: each remote with its battery, and pills for what its buttons and knobs do.
+    function renderRemoteSticks() {
+      const host = document.getElementById("remoteSticksRows");
+      const wrap = document.getElementById("remoteSticksBlock");
+      if (!host || !wrap)
+        return;
+      const shown = m5Remotes.list.filter((remote) => remote.connected || remote.used);
+      wrap.hidden = shown.length === 0;
+      host.textContent = "";
+      const done = new Set();
+      shown.forEach((remote) => {
+        const section = document.createElement("section");
+        section.className = "select-block";
+        const top = document.createElement("div");
+        top.className = "select-topline";
+        const label = document.createElement("span");
+        label.textContent = m5Title(remote);
+        top.appendChild(label);
+        const status = document.createElement("span");
+        status.className = "subtle-note";
+        status.dataset.m5Status = remote.id;
+        status.textContent = m5StatusText(remote);
+        top.appendChild(status);
+        section.appendChild(top);
+        if (!remote.used) {
+          const note = document.createElement("span");
+          note.className = "subtle-note";
+          note.textContent = "Give it a name in Settings, Hardware, M5Stick remotes, to use it.";
+          section.appendChild(note);
+        } else if (!done.has(remote.name)) {
+          done.add(remote.name);
+          const grid = document.createElement("div");
+          grid.className = "pill-grid";
+          let count = 0;
+          m5InputsFor(remote.name).forEach((input) => {
+            if (/^pot/.test(input))
+              return;
+            const turns = /^enc/.test(input) ? [["_ccw", "ccw", "◀"], ["_cw", "cw", "▶"]] : [];
+            const neoCamera = /^enc/.test(input) && (m5Value(remote.name, "neorotary4") || "camera") === "camera" &&
+              ["auto", "neorotary4"].includes(m5Value(remote.name, "grove") || "auto");
+            turns.concat(m5Gestures.map(([suffix, text]) => [suffix, suffix === "" ? "press" : suffix.slice(1), text])).forEach(([suffix, gesture, text]) => {
+              const value = neoCamera ? (m5Remotes.neo || {})["encoder" + input.slice(3) + (suffix === "" ? "_press" : suffix)] : m5Value(remote.name, input + suffix);
+              if (!value || value === "none")
+                return;
+              const pillText = (m5InputLabels[input] || input).replace(/ \(.\)$/, "") + " · " + (turns.some((t) => t[0] === suffix) ? text : m5ActionLabel(value) + (suffix ? " · " + text.toLowerCase() : ""));
+              grid.appendChild(buildRemoteButton(pillText, remote.name + " " + input + " " + gesture, async () => {
+                const result = await m5Call({ cmd: "remote_input", name: remote.name, input: input, gesture: gesture });
+                return !!result.ok;
+              }, turns.some((t) => t[0] === suffix)));
+              count += 1;
+            });
+          });
+          grid.style.gridTemplateColumns = "repeat(" + Math.max(1, Math.min(count, 2)) + ", minmax(0, 1fr))";
+          if (count > 0)
+            section.appendChild(grid);
+        }
+        host.appendChild(section);
+      });
+    }
+
+    // Main page, System: one tile per remote (in use or on the network), like the Battery tile: time left on battery,
+    // else the percent; the bar is the percent.
+    function renderRemoteTiles() {
+      const grid = document.querySelector(".telemetry-grid");
+      if (!grid)
+        return;
+      const shown = m5Remotes.list.filter((remote) => remote.connected || remote.used);
+      grid.querySelectorAll("[data-m5-tile]").forEach((tile) => {
+        if (!shown.some((remote) => remote.id === tile.dataset.m5Tile))
+          tile.remove();
+      });
+      shown.forEach((remote) => {
+        const prefix = "m5tile" + remote.id;
+        if (!document.getElementById(prefix + "Value")) {
+          const tile = document.createElement("div");
+          tile.className = "telemetry-card";
+          tile.dataset.m5Tile = remote.id;
+          tile.innerHTML = '<div class="telemetry-inner"><div class="telemetry-top"><div class="section-icon">' +
+            '<img class="icon-image" src="/icons/power.png" alt=""></div>' +
+            '<span class="telemetry-progress-text" id="' + prefix + 'ProgressText">--%</span></div>' +
+            '<div class="telemetry-value" id="' + prefix + 'Value">--</div>' +
+            '<div class="telemetry-label" id="' + prefix + 'Label">Remote</div>' +
+            '<div class="telemetry-sublabel" id="' + prefix + 'Sub"></div>' +
+            '<div class="progress-track"><div class="progress-fill" id="' + prefix + 'Progress"></div></div></div>';
+          grid.appendChild(tile);
+        }
+        const number = m5Number(remote);
+        setText(prefix + "Label", "Remote" + (number ? " " + number : ""));
+        const name = remote.name || ("New remote " + remote.id.slice(-4));
+        const percent = remote.battery_percent >= 0 ? remote.battery_percent : null;
+        let value = "--";
+        let detail = "";
+        if (!remote.connected) {
+          detail = remote.last_seen_s === null || remote.last_seen_s === undefined ? "Waiting for it to report" : "Last seen " + m5Ago(remote.last_seen_s);
+        } else if (remote.charging || remote.usb) {
+          value = percent !== null ? percent + "%" : "--";
+          detail = remote.charging ? "Charging" : "On USB power";
+        } else if (remote.minutes_left >= 0) {
+          value = remote.minutes_left >= 60 ? Math.floor(remote.minutes_left / 60) + "h " + (remote.minutes_left % 60) + "m" : remote.minutes_left + " min";
+          detail = "About " + remote.minutes_left + " min left";
+        } else {
+          value = percent !== null ? percent + "%" : "--";
+          detail = "Estimating time left";
+        }
+        setMetric(prefix, value, name + " · " + detail, percent);
+      });
+    }
+
+    // From every state: the list, the battery lines in place, a full redraw when remotes come, go or change.
+    function m5RemotesFromSnapshot(snapshot) {
+      const list = Array.isArray(snapshot.remotes) ? snapshot.remotes : [];
+      m5Remotes.list = list;
+      renderRemoteTiles();
+      const signature = JSON.stringify(list.map((remote) => [remote.id, remote.name, remote.used, remote.connected, remote.inputs, remote.grove,
+        remote.stay_awake, remote.tally, remote.hdmi_battery, remote.neorotary4]));
+      document.querySelectorAll("[data-m5-status]").forEach((element) => {
+        const remote = list.find((candidate) => candidate.id === element.dataset.m5Status);
+        if (remote)
+          element.textContent = m5StatusText(remote);
+      });
+      if (signature === m5Remotes.signature)
+        return;
+      if (m5Remotes.doc === null && !m5Remotes.loading && list.length > 0) {
+        void m5LoadDoc();
+        return;
+      }
+      const card = document.getElementById("m5RemotesCard");
+      const editing = card && card.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
+      if (!editing) {
+        m5Remotes.signature = signature;
+        renderM5Remotes();
+      }
+      renderRemoteSticks();
+      renderHdmiRemoteBattery();
+    }
+
+    // The last input from a remote, while Settings shows the Hardware page.
+    async function pollM5LastInput() {
+      const panel = document.querySelector('.settings-panel[data-panel="hardware"]');
+      const line = document.getElementById("m5RemotesLastInput");
+      if (panel && line && panel.classList.contains("active") && m5Remotes.list.length > 0) {
+        try {
+          const result = await controlsCall({ cmd: "controls_last_input" });
+          if (result.ok && result.seq !== m5Remotes.lastInputSeq && (result.section === "m5_remote" || result.section === "neorotary4")) {
+            m5Remotes.lastInputSeq = result.seq;
+            line.textContent = "Last input: " + result.key + " (" + result.section + ")";
+          }
+        } catch (error) {
+          // next round
+        }
+      }
+      setTimeout(pollM5LastInput, 1000);
+    }
+
+    // Settings > System > Camera Wi-Fi: the hotspot's name and password.
+    function hotspotFromSnapshot(snapshot) {
+      const input = document.getElementById("settingsHotspotSsid");
+      if (input && document.activeElement !== input && !input.dataset.dirty && snapshot.hotspot_ssid)
+        input.value = snapshot.hotspot_ssid;
+      const note = document.getElementById("settingsHotspotPort");
+      if (note && snapshot.web_port)
+        note.textContent = "WebUI port: " + snapshot.web_port + ".";
+    }
+
+    async function applyHotspotSettings() {
+      const ssidInput = document.getElementById("settingsHotspotSsid");
+      const passwordInput = document.getElementById("settingsHotspotPassword");
+      const payload = { cmd: "set_hotspot", ssid: ssidInput.value.trim() };
+      if (passwordInput.value)
+        payload.password = passwordInput.value;
+      const result = await m5Call(payload);
+      if (!result.ok)
+        return;
+      delete ssidInput.dataset.dirty;
+      passwordInput.value = "";
+      showToast(result.restarting ? "The hotspot restarts as " + result.hotspot_ssid + ": join that network to keep going."
+        : "Saved: the hotspot starts as " + result.hotspot_ssid + " next time.", false);
+    }
+
     function hardwareDirty() {
       return [...controlsState.settingEdits.values()].some((edit) => edit.section !== controlsTallySection);
     }
@@ -21334,7 +22071,7 @@ std::string_view webControlPageHtml()
           if (line.orig && (line.removed || line.orig !== key))
             unsets.add(push.section + "." + line.orig);
           if (line.removed || (line.orig === key && line.value === line.raw) || (!line.orig && line.value === "none"))
-            return;                                          // unchanged, or added and left at Nothing
+            return;                                          // unchanged, or added and left at None
           set(push.section, key, line.value);
         });
       });
@@ -21420,7 +22157,7 @@ std::string_view webControlPageHtml()
     function controlsActionWords(value) {
       return String(value).split(",").map((part) => {
         const found = ((controlsState.catalog && controlsState.catalog.actions) || []).find((action) => action.id === part.trim());
-        return part.trim() === "none" ? "Nothing" : found ? found.label : part.trim();
+        return part.trim() === "none" ? "None" : found ? found.label : part.trim();
       }).join(", then ");
     }
 
@@ -21465,7 +22202,7 @@ std::string_view webControlPageHtml()
             actions.push({ label: line.label, text: controlsActionWords(edit ? edit.value : (line.raw || "none")) });
           });
         }
-        actions = actions.filter((action) => action.text !== "Nothing");
+        actions = actions.filter((action) => action.text !== "None");
         const item = document.createElement("li");
         item.textContent = (row.source === "gpio_encoders" ? row.title + " · " : "") + words(info.orig) + " → " + words(info.now) + ": " +
           (actions.length === 0 ? "no actions" : actions.length === 1 && actions[0].label === "Press" ? actions[0].text
@@ -25153,6 +25890,9 @@ std::string_view webControlPageHtml()
         void applyTimeZoneSelection("settingsTimeZoneSelect");
       });
       document.getElementById("applyDateTimeButton").addEventListener("click", applyDateTimeSettings);
+      document.getElementById("applyHotspotButton").addEventListener("click", applyHotspotSettings);
+      document.getElementById("settingsHotspotSsid").addEventListener("input", (event) => { event.target.dataset.dirty = "1"; });
+      pollM5LastInput();
       document.getElementById("settingsFanModeSelect").addEventListener("change", applyFanModeSelection);
       document.getElementById("settingsAudioInputDeviceSelect").addEventListener("change", applyAudioInputDeviceSelection);
       document.getElementById("settingsAudioFormatSelect").addEventListener("change", () => applyAudioCaptureOptions("format"));
