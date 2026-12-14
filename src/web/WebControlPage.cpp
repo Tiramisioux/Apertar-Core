@@ -891,6 +891,12 @@ std::string_view webControlPageHtml()
 
     /* Phone held upright: the picture in the middle, the controls in the black above and below it. */
     @media (max-aspect-ratio: 1/1) {
+      /* Upright: the picture fills the screen, cropped at the sides (as the processed preview draws it). */
+      html.camera-view .preview-stage .preview-stream,
+      html.camera-view .preview-stage .preview-processed-canvas {
+        object-fit: cover;
+      }
+
       /* Upright: two rows of four, each number centred in its column. */
       html.camera-view .cv-top {
         display: grid;
