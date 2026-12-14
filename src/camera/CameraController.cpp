@@ -8980,6 +8980,28 @@ public:
 #endif
     }
 
+    // A manual focus move while libcamera's AF holds the lens: AfMode Manual and LensPosition (m^-1) on the next
+    // request. AF writes its lens position to the board every frame, so this is the move that stays. A later settings
+    // apply sends the AF mode setting again (Auto: the lens stays here until the next focus once).
+    bool queueLensPosition(double inverseDistance)
+    {
+#if APERTARCORE_HAS_LIBCAMERA && defined(LIBCAMERA_HAS_LIBCAMERA_VENDOR_CONTROLS_AF_MODE)
+        if (!camera_)
+            return false;
+        const libcamera::ControlInfoMap &info = camera_->controls();
+        if (!controlInfoHas(info, libcamera::controls::LensPosition) ||
+            !intControlSupportsValue(info, libcamera::controls::AfMode, libcamera::controls::AfModeManual))
+            return false;
+        std::lock_guard<std::mutex> lock(controlsMutex_);
+        pendingControls_.set(libcamera::controls::AfMode, libcamera::controls::AfModeManual);
+        pendingControls_.set(libcamera::controls::LensPosition, static_cast<float>(inverseDistance));
+        return true;
+#else
+        (void)inverseDistance;
+        return false;
+#endif
+    }
+
     PhaseLockStatus phaseLockStatus()
     {
 #if APERTARCORE_HAS_LIBCAMERA
@@ -13985,6 +14007,18 @@ bool CameraController::autofocusOnce()
     lastError_.clear();
     std::cerr << "ApertarCore autofocus: focus once\n";
     return true;
+}
+
+// Manual focus (set_lens focus, the focus pot and buttons) while the camera runs with libcamera's AF: true when the
+// move went to libcamera as LensPosition. False (no session, standby, Continuous AF, or no AF in this tuning): the
+// caller writes the lens board itself.
+bool CameraController::setLensPosition(double inverseDistance)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (settings_.autofocusMode == AutofocusMode::Continuous || state_ == CameraState::Standby || simulateCamera_ ||
+        !session_)
+        return false;
+    return session_->queueLensPosition(inverseDistance);
 }
 
 bool CameraController::setAutofocusRange(AutofocusRange range)

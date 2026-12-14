@@ -11294,8 +11294,16 @@ std::string ApertarCoreApp::handleSetLens(const ControlCommand &command)
                                          static_cast<int>(std::clamp(std::llround(*focusStep), -100LL, 100LL)),
                                          settings.focusStepPercent);
         }
-        if (const std::string error = lens_.setFocus(position); !error.empty())
-            return errorReply(command.id, error);
+        // While libcamera's AF holds the lens it writes its own position every frame: the move goes to it as
+        // LensPosition, and the board is written directly only without a running camera.
+        bool viaCamera = false;
+        if (status.data->calibrating == 0)
+            if (const auto af = tuning::currentLensAf())
+                if (const auto inverseDistance = tuning::inverseDistanceAt(*af, position))
+                    viaCamera = camera_.setLensPosition(*inverseDistance);
+        if (!viaCamera)
+            if (const std::string error = lens_.setFocus(position); !error.empty())
+                return errorReply(command.id, error);
     }
 
     const auto iris = command.number("iris");

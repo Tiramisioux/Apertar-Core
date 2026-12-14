@@ -178,6 +178,7 @@ public:
     bool applyLadderToPreset(CaptureSettings &settings, bool namesMode, std::string *error) const;
     bool setAutofocusMode(AutofocusMode mode);
     bool autofocusOnce();   // one autofocus scan, then the lens holds (lens_autofocus, set_lens autofocus=once)
+    bool setLensPosition(double inverseDistance);   // manual focus through libcamera's AF; false: write the board
     bool setAutofocusRange(AutofocusRange range);
     bool setAutofocusSpeed(AutofocusSpeed speed);
     bool setAutofocusWindow(double x, double y, double width, double height);
