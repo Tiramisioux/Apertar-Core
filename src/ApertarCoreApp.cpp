@@ -7049,6 +7049,63 @@ bool lutPreviewFileAllowed(const std::string &mediaRoot, const std::string &valu
     return std::find(options.begin(), options.end(), requestedPath) != options.end();
 }
 
+// set_lut_preview_file with a value that is no path, and the lut_<name> buttons. next / previous step through the
+// files in the order the LUT list shows them, and wrap. A name picks the file whose name is it (with or without .cube,
+// any case, or written as an action token: "Rec709 v2.4.cube" is rec709_v2_4); failing that, the one file whose
+// token holds it ("logc4"). Several matches pick none.
+std::optional<std::string> resolveLutPreviewFile(const std::string &mediaRoot, const std::string &current,
+                                                 const std::string &value, std::string *error)
+{
+    const std::vector<std::string> files = discoverLutPreviewFiles(mediaRoot);
+    if (files.empty()) {
+        *error = "No .cube files found. Put them in /home/pi/LUTs or in a LUTs folder on the media.";
+        return std::nullopt;
+    }
+    const std::string wanted = trimAscii(value);
+    const std::string lower = lowerAscii(wanted);
+    if (lower == "next" || lower == "previous") {
+        const auto at = std::find(files.begin(), files.end(), current);
+        if (at == files.end())
+            return lower == "next" ? files.front() : files.back();
+        const size_t index = static_cast<size_t>(at - files.begin());
+        return files[(index + (lower == "next" ? 1 : files.size() - 1)) % files.size()];
+    }
+    const std::string token = hardware::actions::normalizeToken(wanted);
+    std::vector<std::string> exact;
+    std::vector<std::string> partial;
+    for (const auto &file : files) {
+        const std::filesystem::path path(file);
+        const std::string stemToken = hardware::actions::normalizeToken(path.stem().string());
+        if (lowerAscii(path.filename().string()) == lower || lowerAscii(path.stem().string()) == lower || stemToken == token)
+            exact.push_back(file);
+        else if (!token.empty() && stemToken.find(token) != std::string::npos)
+            partial.push_back(file);
+    }
+    const std::vector<std::string> &matches = exact.empty() ? partial : exact;
+    if (matches.size() == 1)
+        return matches.front();
+    *error = matches.empty()
+        ? "No LUT file matches '" + wanted + "'."
+        : std::to_string(matches.size()) + " LUT files match '" + wanted + "'. Give more of the name, or the full path.";
+    return std::nullopt;
+}
+
+// set_prores_color_profile / set_cdng_preview_color_profile next|previous: the order of the WebUI's Color profile menu.
+ProresColorProfile steppedColorProfile(ProresColorProfile current, bool forward)
+{
+    static constexpr ProresColorProfile kOrder[] = {
+        ProresColorProfile::Standard, ProresColorProfile::ArriLogC4, ProresColorProfile::SonySLog3,
+        ProresColorProfile::P3D60Linear, ProresColorProfile::DavinciIntermediate,
+    };
+    constexpr size_t count = std::size(kOrder);
+    size_t index = 0;
+    while (index < count && kOrder[index] != current)
+        ++index;
+    if (index == count)
+        return kOrder[0];
+    return kOrder[(index + (forward ? 1 : count - 1)) % count];
+}
+
 std::optional<std::filesystem::path> resolveMediaLibraryPath(const std::filesystem::path &mediaRoot,
                                                              const std::string &id)
 {
@@ -11676,6 +11733,31 @@ void ApertarCoreApp::handleSingleHardwareInputAction(const std::string &action)
         return;
     }
 
+    // Color profile, the recorded look: ProRes sets its colour profile, CinemaDNG its preview profile (the DNG stays raw).
+    // Core turns a change down during a take; each change restarts the stream.
+    static constexpr std::pair<std::string_view, std::string_view> kColorProfileActions[] = {
+        { "color_profile", "next" },
+        { "color_profile_standard", "standard" },
+        { "color_profile_arri_logc4", "arri_logc4" },
+        { "color_profile_sony_slog3", "sony_slog3" },
+        { "color_profile_p3_d60_linear", "p3_d60_linear" },
+        { "color_profile_davinci_intermediate", "davinci_intermediate" },
+    };
+    for (const auto &[id, profile] : kColorProfileActions) {
+        if (action != id)
+            continue;
+        const bool prores = cameraSettings.recordingFormat == RecordingFormat::Prores;
+        const bool dng = cameraSettings.recordingFormat == RecordingFormat::Cdng ||
+                         cameraSettings.recordingFormat == RecordingFormat::LossyDng;
+        if (cameraSettings.photoModeEnabled || (!prores && !dng)) {
+            std::cerr << "Hardware input action ignored: " << action << " applies to ProRes and CinemaDNG video.\n";
+            return;
+        }
+        dispatch(prores ? "set_prores_color_profile" : "set_cdng_preview_color_profile", { { "value", std::string(profile) } });
+        publishEvent("{\"event\":\"hardware_action\",\"action\":\"" + escapeJson(action) + "\"}");
+        return;
+    }
+
     if (const auto mode = pcfSettingStepMode(action, "resolution")) {
         if (cameraSettings.ladderActive)    // T34: the ladder picks the resolution
             return;
@@ -11843,6 +11925,21 @@ void ApertarCoreApp::handleSingleHardwareInputAction(const std::string &action)
             { "enabled", uiSettings.photoModeEnabled ? "false" : "true" },
         });
         publishEvent("{\"event\":\"hardware_action\",\"action\":\"still_mode\"}");
+        return;
+    }
+
+    // Monitoring LUT (LUT Preview): on / off, the next or previous .cube file, or one by name (lut_<name>, the name rule
+    // of set_lut_preview_file). A file picked from a button also switches the LUT on.
+    if (action == "lut_preview") {
+        toggleSharedUiBoolAction(action, "set_lut_preview_enabled", uiSettings.lutPreviewEnabled);
+        return;
+    }
+    if (const auto lutName = hardware::actions::suffixAfter(action, { "lut_preview", "lut" })) {
+        const std::string value = action == "lut_preview_up" ? "next" : action == "lut_preview_down" ? "previous" : *lutName;
+        const std::string reply = dispatch("set_lut_preview_file", { { "value", value } });
+        if (reply.find("\"ok\":false") == std::string::npos && !uiSettings.lutPreviewEnabled)
+            dispatch("set_lut_preview_enabled", { { "enabled", "true" } });
+        publishEvent("{\"event\":\"hardware_action\",\"action\":\"" + escapeJson(action) + "\"}");
         return;
     }
 
@@ -15246,18 +15343,22 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
 
     if (command.name == "set_cdng_preview_color_profile") {
         const auto value = command.string("value");
-        ProresColorProfile profile;
-        if (!value || !parsePreviewColorProfile(*value, profile))
-            return errorReply(command.id, "Preview profile must be standard, arri_logc4, sony_slog3, davinci_intermediate or p3_d60_linear.");
+        ProresColorProfile profile = ProresColorProfile::Standard;
+        if (value && (*value == "next" || *value == "previous"))
+            profile = steppedColorProfile(camera_.settings().cdngPreviewColorProfile, *value == "next");
+        else if (!value || !parsePreviewColorProfile(*value, profile))
+            return errorReply(command.id, "Preview profile must be standard, arri_logc4, sony_slog3, davinci_intermediate, p3_d60_linear, next or previous.");
         return camera_.setCdngPreviewColorProfile(profile) ? okReply(command.id, settingsBody(camera_.settings()))
             : errorReply(command.id, camera_.lastError());
     }
 
     if (command.name == "set_prores_color_profile") {
         const auto value = command.string("value");
-        ProresColorProfile profile;
-        if (!value || !parseProresColorProfile(*value, profile))
-            return errorReply(command.id, "ProRes colour must be standard, arri_logc4, sony_slog3, davinci_intermediate or p3_d60_linear.");
+        ProresColorProfile profile = ProresColorProfile::Standard;
+        if (value && (*value == "next" || *value == "previous"))
+            profile = steppedColorProfile(camera_.settings().proresColorProfile, *value == "next");
+        else if (!value || !parseProresColorProfile(*value, profile))
+            return errorReply(command.id, "ProRes colour must be standard, arri_logc4, sony_slog3, davinci_intermediate, p3_d60_linear, next or previous.");
         return camera_.setProresColorProfile(profile) ? okReply(command.id, settingsBody(camera_.settings()))
             : errorReply(command.id, camera_.lastError());
     }
@@ -15524,15 +15625,18 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
             : errorReply(command.id, camera_.lastError());
     }
 
-    auto handleUiToggle = [this, &command](const char *name, const char *settingKey) -> std::optional<std::string> {
+    // enabled=toggle flips what UI.conf holds now (a key not written yet counts as its default).
+    auto handleUiToggle = [this, &command](const char *name, const char *settingKey,
+                                           bool SharedUiSettingsSnapshot::*current) -> std::optional<std::string> {
         if (command.name != name)
             return std::nullopt;
 
         const auto enabled = command.string("enabled");
         if (!enabled)
-            return errorReply(command.id, std::string(name) + " requires enabled.");
+            return errorReply(command.id, std::string(name) + " requires enabled (true, false or toggle).");
 
-        const bool value = (*enabled == "true" || *enabled == "1");
+        const bool value = *enabled == "toggle" ? !(readSharedUiSettings().*current)
+                                                : (*enabled == "true" || *enabled == "1");
         if (!updateSharedUiGeneralSettings({ { settingKey, value ? "true" : "false" } }))
             return errorReply(command.id, "Could not update shared UI settings.");
 
@@ -15540,25 +15644,25 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         return okReply(command.id, settingsBody(camera_.settings()));
     };
 
-    if (const auto reply = handleUiToggle("set_focus_peaking_enabled", "focusPeakingEnabled"))
+    if (const auto reply = handleUiToggle("set_focus_peaking_enabled", "focusPeakingEnabled", &SharedUiSettingsSnapshot::focusPeakingEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_zebra_enabled", "zebraEnabled"))
+    if (const auto reply = handleUiToggle("set_zebra_enabled", "zebraEnabled", &SharedUiSettingsSnapshot::zebraEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_false_color_enabled", "falseColorEnabled"))
+    if (const auto reply = handleUiToggle("set_false_color_enabled", "falseColorEnabled", &SharedUiSettingsSnapshot::falseColorEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_lut_preview_enabled", "lutPreviewEnabled"))
+    if (const auto reply = handleUiToggle("set_lut_preview_enabled", "lutPreviewEnabled", &SharedUiSettingsSnapshot::lutPreviewEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_guides_enabled", "guidesEnabled"))
+    if (const auto reply = handleUiToggle("set_guides_enabled", "guidesEnabled", &SharedUiSettingsSnapshot::guidesEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_center_marker_enabled", "centerMarkerEnabled"))
+    if (const auto reply = handleUiToggle("set_center_marker_enabled", "centerMarkerEnabled", &SharedUiSettingsSnapshot::centerMarkerEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_grayscale_enabled", "grayscaleEnabled"))
+    if (const auto reply = handleUiToggle("set_grayscale_enabled", "grayscaleEnabled", &SharedUiSettingsSnapshot::grayscaleEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_smpte_enabled", "smpteEnabled"))
+    if (const auto reply = handleUiToggle("set_smpte_enabled", "smpteEnabled", &SharedUiSettingsSnapshot::smpteEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_anamorphic_desqueeze_enabled", "anamorphicDesqueezeEnabled"))
+    if (const auto reply = handleUiToggle("set_anamorphic_desqueeze_enabled", "anamorphicDesqueezeEnabled", &SharedUiSettingsSnapshot::anamorphicDesqueezeEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_external_monitor_enabled", "externalMonitorEnabled"))
+    if (const auto reply = handleUiToggle("set_external_monitor_enabled", "externalMonitorEnabled", &SharedUiSettingsSnapshot::externalMonitorEnabled))
         return *reply;
     if (command.name == "set_sound_recorder_enabled") {
         const auto enabled = command.string("enabled");
@@ -15687,21 +15791,21 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
             return errorReply(command.id, camera_.lastError());
         return okReply(command.id, settingsBody(camera_.settings()));
     }
-    if (const auto reply = handleUiToggle("set_date_time_overlay_enabled", "dateTimeOverlayEnabled"))
+    if (const auto reply = handleUiToggle("set_date_time_overlay_enabled", "dateTimeOverlayEnabled", &SharedUiSettingsSnapshot::dateTimeOverlayEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_recording_frame_enabled", "recordingFrameEnabled"))
+    if (const auto reply = handleUiToggle("set_recording_frame_enabled", "recordingFrameEnabled", &SharedUiSettingsSnapshot::recordingFrameEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_frame_buffer_bar_enabled", "frameBufferBarEnabled"))
+    if (const auto reply = handleUiToggle("set_frame_buffer_bar_enabled", "frameBufferBarEnabled", &SharedUiSettingsSnapshot::frameBufferBarEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_recording_red_timecode_enabled", "recordingRedTimecodeEnabled"))
+    if (const auto reply = handleUiToggle("set_recording_red_timecode_enabled", "recordingRedTimecodeEnabled", &SharedUiSettingsSnapshot::recordingRedTimecodeEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_audio_recorded_outline_enabled", "audioRecordedOutlineEnabled"))
+    if (const auto reply = handleUiToggle("set_audio_recorded_outline_enabled", "audioRecordedOutlineEnabled", &SharedUiSettingsSnapshot::audioRecordedOutlineEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_dual_sensor_enabled", "dualSensorEnabled"))
+    if (const auto reply = handleUiToggle("set_dual_sensor_enabled", "dualSensorEnabled", &SharedUiSettingsSnapshot::dualSensorEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_record_audio_enabled", "recordAudioEnabled"))
+    if (const auto reply = handleUiToggle("set_record_audio_enabled", "recordAudioEnabled", &SharedUiSettingsSnapshot::recordAudioEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_record_gyro_enabled", "recordGyroEnabled"))
+    if (const auto reply = handleUiToggle("set_record_gyro_enabled", "recordGyroEnabled", &SharedUiSettingsSnapshot::recordGyroEnabled))
         return *reply;
     if (command.name == "set_imu_driver") {
         const auto value = command.string("value");
@@ -15785,9 +15889,9 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
              << ",\"config_path\":\"" << escapeJson(result.configPath) << "\"";
         return okReply(command.id, body.str());
     }
-    if (const auto reply = handleUiToggle("set_live_audio_monitoring_enabled", "liveAudioMonitoringEnabled"))
+    if (const auto reply = handleUiToggle("set_live_audio_monitoring_enabled", "liveAudioMonitoringEnabled", &SharedUiSettingsSnapshot::liveAudioMonitoringEnabled))
         return *reply;
-    if (const auto reply = handleUiToggle("set_audio_meter_enabled", "audioMeterEnabled"))
+    if (const auto reply = handleUiToggle("set_audio_meter_enabled", "audioMeterEnabled", &SharedUiSettingsSnapshot::audioMeterEnabled))
         return *reply;
 
     if (command.name == "set_focus_peaking_threshold") {
@@ -15842,15 +15946,24 @@ std::string ApertarCoreApp::handleCommandLocal(const ControlCommand &command)
         if (!value)
             return errorReply(command.id, "set_lut_preview_file requires value.");
 
-        const std::string trimmedValue = trimAscii(*value);
+        std::string trimmedValue = trimAscii(*value);
         if (trimmedValue.empty()) {
             if (!updateSharedUiGeneralSettings({ { "lutPreviewFile", "" } }))
                 return errorReply(command.id, "Could not update shared UI settings.");
             return okReply(command.id, "\"lut_preview_file\":\"\"");
         }
 
-        if (!lutPreviewFileAllowed(options_.mediaRoot, trimmedValue))
-            return errorReply(command.id, "Unsupported LUT preview file.");
+        if (!lutPreviewFileAllowed(options_.mediaRoot, trimmedValue)) {
+            // No listed path: a file name, part of one, next or previous (resolveLutPreviewFile).
+            if (trimmedValue.find('/') != std::string::npos)
+                return errorReply(command.id, "Unsupported LUT preview file.");
+            std::string why;
+            const auto resolved = resolveLutPreviewFile(options_.mediaRoot, readSharedUiSettings().lutPreviewFile,
+                                                        trimmedValue, &why);
+            if (!resolved)
+                return errorReply(command.id, why);
+            trimmedValue = *resolved;
+        }
 
         std::error_code ec;
         const std::filesystem::path canonical = std::filesystem::weakly_canonical(trimmedValue, ec);

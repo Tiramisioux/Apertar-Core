@@ -16,7 +16,7 @@
 namespace apertar::hardware::actions {
 
 enum Source : unsigned { Button = 1, Rotation = 2, Both = 3 };
-enum class Arg { None, Iso, Fps, Kelvin, ShutterAngle, ShutterSpeed, ShutterSeconds, Ev, Resolution };
+enum class Arg { None, Iso, Fps, Kelvin, ShutterAngle, ShutterSpeed, ShutterSeconds, Ev, Resolution, Lut };
 
 struct Spec {
     std::string_view id;      // canonical token written to the file, or a family id for Arg != None
@@ -62,6 +62,24 @@ inline constexpr Spec kSpecs[] = {
      "resolution_down,resolution_prev,resolution_previous,resolution_minus,res_down,res_prev,res_previous,res_minus"},
     {"resolution_value", "Resolution", "Set resolution", "", Both, false, Arg::Resolution, "resolution{}"},
     {"clear_hdr", "Resolution", "Clear HDR on / off (IMX585, CinemaDNG or MLV)", "clear_hdr", Button},
+    // The recorded look: ProRes colour, or the CinemaDNG preview profile. Each change restarts the stream, so press only.
+    {"color_profile", "Color profile", "Color profile: next (ProRes, CinemaDNG)", "color_profile,colour_profile,color_profile_next,colour_profile_next", Button},
+    {"color_profile_standard", "Color profile", "Color profile: Rec709 / Gamma 2.4",
+     "color_profile_standard,colour_profile_standard,color_profile_rec709,colour_profile_rec709", Button},
+    {"color_profile_arri_logc4", "Color profile", "Color profile: ARRI LogC4",
+     "color_profile_arri_logc4,colour_profile_arri_logc4,color_profile_logc4,colour_profile_logc4", Button},
+    {"color_profile_sony_slog3", "Color profile", "Color profile: Sony S-Log3",
+     "color_profile_sony_slog3,colour_profile_sony_slog3,color_profile_slog3,colour_profile_slog3", Button},
+    {"color_profile_p3_d60_linear", "Color profile", "Color profile: P3-D60 Linear",
+     "color_profile_p3_d60_linear,colour_profile_p3_d60_linear,color_profile_linear,colour_profile_linear", Button},
+    {"color_profile_davinci_intermediate", "Color profile", "Color profile: DaVinci Intermediate",
+     "color_profile_davinci_intermediate,colour_profile_davinci_intermediate,color_profile_davinci,colour_profile_davinci", Button},
+    // The monitoring LUT (LUT Preview): screens only, the recording stays as the color profile renders it.
+    {"lut_preview", "Monitoring", "Monitoring LUT on / off", "lut_preview,lut,lut_toggle,monitoring_lut,monitor_lut,preview_lut"},
+    {"lut_preview_up", "Monitoring", "Monitoring LUT: next file", "lut_preview_up,lut_preview_next,lut_up,lut_next,lut_plus"},
+    {"lut_preview_down", "Monitoring", "Monitoring LUT: previous file",
+     "lut_preview_down,lut_preview_prev,lut_preview_previous,lut_down,lut_prev,lut_previous,lut_minus"},
+    {"lut_preview_value", "Monitoring", "Set monitoring LUT (file name)", "", Button, false, Arg::Lut, "lut_{}"},
     {"focus_peaking", "Monitoring", "Focus peaking on / off", "focus_peaking,peaking"},
     {"zebra", "Monitoring", "Zebra on / off", "zebra,zebras"},
     {"false_color", "Monitoring", "False color on / off", "false_color,falsecolour"},
@@ -210,6 +228,14 @@ inline Classified classify(const std::string &token)
         out.note = std::move(note);
         return out;
     };
+    // lut_<name> / lut_preview_<name>: the .cube file whose name holds <name> (set_lut_preview_file's name rule).
+    if (auto name = suffixAfter(token, {"lut_preview", "lut"})) {
+        out.known = true;
+        out.id = "lut_preview_value";
+        out.value = *name;
+        out.note = "matched against the .cube files in the LUT folders when pressed";
+        return out;
+    }
     if (const auto ev = numberAfter(token, {"evm", "ev"}))
         return family("ev_value", token.rfind("evm", 0) == 0 ? -*ev : *ev);
     if (const auto fps = numberAfter(token, {"fps"}); fps && *fps > 0.0) return family("fps_value", *fps);
@@ -297,7 +323,8 @@ inline std::string suggestion(std::string_view token)
 // the "turn" ones start or stop something on every detent, which is almost never meant.
 inline bool isStepping(std::string_view id)
 {
-    for (const std::string_view family : {"iso", "shutter", "fps", "wb", "ev", "resolution", "preview_wipe", "preview_opacity", "lens_focus", "lens_iris"})
+    for (const std::string_view family : {"iso", "shutter", "fps", "wb", "ev", "resolution", "preview_wipe", "preview_opacity", "lens_focus", "lens_iris",
+                                          "lut_preview"})
         for (const std::string_view dir : {"_up", "_down"})
             if (id.size() == family.size() + dir.size() && id.substr(0, family.size()) == family &&
                 id.substr(family.size()) == dir)
