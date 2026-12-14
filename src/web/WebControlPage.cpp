@@ -572,26 +572,26 @@ std::string_view webControlPageHtml()
       position: absolute;
       left: 0;
       right: 0;
-      bottom: calc(var(--cv-safe-bottom) + 80px);
+      bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px);
       z-index: 2;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       pointer-events: none;
     }
 
     .cv-vu {
-      width: min(240px, 64vw);
-      height: 32px;
+      width: min(304px, 78vw);
+      height: 40px;
       box-sizing: border-box;
       border-radius: 10px;
       background: rgba(0, 0, 0, 0.22);
       border: 1px solid rgba(255, 255, 255, 0.15);
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 0 10px 0 7px;
+      gap: 10px;
+      padding: 0 12px 0 10px;
     }
 
     .cv-vu[hidden] {
@@ -603,8 +603,8 @@ std::string_view webControlPageHtml()
     }
 
     .cv-vu-mic {
-      flex: 0 0 22px;
-      height: 22px;
+      flex: 0 0 28px;
+      height: 28px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.09);
       border: 1px solid rgba(255, 255, 255, 0.1);
@@ -614,13 +614,13 @@ std::string_view webControlPageHtml()
     }
 
     .cv-vu-mic img {
-      width: 13px;
-      height: 13px;
+      width: 16px;
+      height: 16px;
     }
 
     .cv-vu-bars {
       flex: 1;
-      height: 10px;
+      height: 12px;
       box-sizing: border-box;
       padding: 2px;
       border-radius: 3px;
@@ -642,27 +642,27 @@ std::string_view webControlPageHtml()
     .cv-vu-bars span.on.high { background: #ff5d5d; }
 
     .cv-chip {
-      height: 34px;
+      height: 44px;
       box-sizing: border-box;
-      border-radius: 17px;
-      padding: 0 12px;
+      border-radius: 22px;
+      padding: 0 14px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       background: rgba(0, 0, 0, 0.44);
       border: 1px solid rgba(255, 255, 255, 0.04);
       transition: background 0.22s, border-color 0.22s;
     }
 
     .cv-chip-dot {
-      width: 10px;
-      height: 10px;
+      width: 12px;
+      height: 12px;
       border-radius: 999px;
       background: #00c951;
     }
 
     .cv-chip-text {
-      font-size: 14px;
+      font-size: 18px;
       font-weight: 700;
       letter-spacing: 1.8px;
       color: #ffffff;
@@ -700,15 +700,15 @@ std::string_view webControlPageHtml()
 
     /* The HDMI's DroppedFrameWarning: amber count in a dark amber pill. */
     .cv-chip-drop {
-      min-width: 24px;
-      height: 24px;
+      min-width: 30px;
+      height: 30px;
       box-sizing: border-box;
-      padding: 0 7px;
-      border-radius: 12px;
+      padding: 0 9px;
+      border-radius: 15px;
       background: rgba(59, 42, 19, 0.9);
       border: 1px solid rgba(170, 121, 55, 0.75);
       color: #ffd27a;
-      font-size: 14px;
+      font-size: 17px;
       font-weight: 700;
       display: flex;
       align-items: center;
@@ -769,7 +769,7 @@ std::string_view webControlPageHtml()
       z-index: 2;
       display: flex;
       gap: 14px;
-      text-align: right;
+      text-align: center;
       pointer-events: none;
       text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     }
@@ -956,11 +956,11 @@ std::string_view webControlPageHtml()
 
 
       html.camera-view .cv-res {
-        bottom: calc(var(--cv-safe-bottom) + 160px);
+        bottom: calc(var(--cv-safe-bottom) + 190px);
       }
 
       html.camera-view .cv-stats {
-        bottom: calc(var(--cv-safe-bottom) + 160px);
+        bottom: calc(var(--cv-safe-bottom) + 190px);
         width: 44vw;
       }
 
@@ -982,10 +982,6 @@ std::string_view webControlPageHtml()
     }
 
     @media (max-height: 430px) {
-      html.camera-view .cv-chips {
-        bottom: calc(var(--cv-safe-bottom) + 70px);
-      }
-
       html.camera-view .cv-stats {
         gap: 6px;
       }
@@ -7032,7 +7028,7 @@ std::string_view webControlPageHtml()
               <div class="field-stack" data-search="camera view tap record full screen iphone single tap start stop rec button">
                 <span class="input-label">Camera view: tap to record</span>
                 <div class="pill-grid" id="settingsCameraViewTapOptions"></div>
-                <span class="subtle-note">On: in the camera view a single tap on the picture starts and stops recording, and the REC button is hidden. Saved in this browser.</span>
+                <span class="subtle-note">On: in the camera view a single tap on the picture starts and stops recording, and the REC button is hidden. Stored on the camera for every browser and the home-screen app.</span>
               </div>
             </div>
 
@@ -17582,6 +17578,10 @@ std::string_view webControlPageHtml()
         case "set_audio_recorded_outline_enabled":
           uiState.audio_recorded_outline_enabled = boolValue;
           break;
+        case "set_camera_view_tap_record_enabled":
+          uiState.camera_view_tap_record_enabled = boolValue;
+          document.documentElement.classList.toggle("cv-tap-record", boolValue);
+          break;
         case "set_date_time_overlay_enabled":
           uiState.date_time_overlay_enabled = boolValue;
           break;
@@ -19728,6 +19728,13 @@ std::string_view webControlPageHtml()
       buildOptionButtons("settingsRecordingRedTimecodeOptions", toggleOptions, formatToggleLabel(recordingRedTimecodeEnabled), async (value) => {
         try {
           await sendCommand({ cmd: "set_recording_red_timecode_enabled", enabled: value === "On" ? "true" : "false" });
+        } catch (error) {
+          showToast(error.message, true);
+        }
+      });
+      buildOptionButtons("settingsCameraViewTapOptions", toggleOptions, formatToggleLabel(uiState.camera_view_tap_record_enabled === true), async (value) => {
+        try {
+          await sendCommand({ cmd: "set_camera_view_tap_record_enabled", enabled: value === "On" ? "true" : "false" });
         } catch (error) {
           showToast(error.message, true);
         }
@@ -22709,6 +22716,7 @@ std::string_view webControlPageHtml()
       cvVu();
       const uiState = (state.snapshot && state.snapshot.ui) || {};
       document.documentElement.classList.toggle("cv-info-off", uiState.external_monitor_info_overlay === "Off");
+      document.documentElement.classList.toggle("cv-tap-record", uiState.camera_view_tap_record_enabled === true);
       cvRemotesRender();
       // Safari can show an MJPEG stream without a load event; the picture having a size is enough here.
       const stream = document.getElementById("previewStream");
@@ -22722,37 +22730,10 @@ std::string_view webControlPageHtml()
       document.getElementById("cvClipsButton").disabled = document.getElementById("recordButton").classList.contains("recording");
     }
 
-    // Settings > Monitoring > Camera view: tap to record (this browser only, as the dual-view choice).
+    // Settings > Monitoring > Camera view: tap to record, stored in Core so every browser and the home-screen app share it.
     function cvTapRecord() {
-      try {
-        return window.localStorage.getItem("apertarCameraViewTapRecord") === "1";
-      } catch (error) {
-        return false;
-      }
-    }
-
-    function renderCameraViewTapOptions() {
-      const host = document.getElementById("settingsCameraViewTapOptions");
-      if (!host)
-        return;
-      const on = cvTapRecord();
-      document.documentElement.classList.toggle("cv-tap-record", on);
-      host.innerHTML = "";
-      [["Off", false], ["On", true]].forEach(([label, value]) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "pill-button" + (value === on ? " active" : "");
-        button.textContent = label;
-        button.addEventListener("click", () => {
-          try {
-            window.localStorage.setItem("apertarCameraViewTapRecord", value ? "1" : "0");
-          } catch (error) {
-          }
-          renderCameraViewTapOptions();
-          showToast(value ? "Camera view: a tap on the picture starts and stops recording." : "Camera view: recording from the REC button.", false);
-        });
-        host.appendChild(button);
-      });
+      const ui = (state.snapshot && state.snapshot.ui) || {};
+      return ui.camera_view_tap_record_enabled === true;
     }
 
     function cvPictureTap(event) {
@@ -27025,7 +27006,6 @@ std::string_view webControlPageHtml()
         });
         document.getElementById("cvSheetDone").addEventListener("click", cvCloseSheet);
         document.getElementById("previewStage").addEventListener("click", cvPictureTap);
-        renderCameraViewTapOptions();
         document.getElementById("cvSheet").addEventListener("click", (event) => {
           if (event.target.id === "cvSheet")
             cvCloseSheet();
