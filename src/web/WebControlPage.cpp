@@ -523,12 +523,19 @@ std::string_view webControlPageHtml()
       position: relative;
     }
 
+    /* The drop-down chevron, drawn (a font glyph sits at a different height on every device): its tip on the label's
+       baseline, about 2.2 px above the bottom of the label's line. */
     .cv-cell-label::after {
-      content: "⌄";
+      content: "";
       position: absolute;
       left: 100%;
-      margin-left: 2px;
-      letter-spacing: 0;
+      bottom: 2.2px;
+      width: 7px;
+      height: 4.5px;
+      margin-left: 3px;
+      background-color: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 4.5'%3E%3Cpath d='M0.8 0.8 3.5 3.5 6.2 0.8' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / contain;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 4.5'%3E%3Cpath d='M0.8 0.8 3.5 3.5 6.2 0.8' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / contain;
       opacity: 0.8;
     }
 
@@ -537,7 +544,8 @@ std::string_view webControlPageHtml()
       display: flex;
       left: var(--cv-safe-left);
       top: auto;
-      bottom: var(--cv-safe-bottom);
+      /* Less the button's bottom padding: RESOLUTION on the line of REMOTE and MEDIA. */
+      bottom: calc(var(--cv-safe-bottom) - 4.5px);
       align-items: flex-start;
       z-index: 3;
     }
@@ -957,7 +965,7 @@ std::string_view webControlPageHtml()
 
       /* Upright: RESOLUTION, REMOTE and MEDIA on the bottom line; timecode, REC, READY and the meter above them. */
       html.camera-view .cv-res {
-        bottom: var(--cv-safe-bottom);
+        bottom: calc(var(--cv-safe-bottom) - 5.5px);
       }
 
       html.camera-view .cv-stats {
@@ -972,6 +980,16 @@ std::string_view webControlPageHtml()
 
       html.camera-view .cv-chips {
         bottom: calc(var(--cv-safe-bottom) + 123px);
+      }
+
+      /* Tap to record (no REC): the timecode on the bottom line, its bottom with the values'; READY and the meter
+         come down with it. */
+      html.camera-view.cv-tap-record .preview-footer {
+        bottom: var(--cv-safe-bottom);
+      }
+
+      html.camera-view.cv-tap-record .cv-chips {
+        bottom: calc(var(--cv-safe-bottom) + 79px);
       }
 
       html.camera-view .time-card {
