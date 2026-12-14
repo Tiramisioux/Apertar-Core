@@ -9,6 +9,11 @@ std::string_view webControlPageHtml()
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Added to an iPhone's home screen, the icon opens the WebUI full screen, without Safari's bars. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Apertar">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <title>Apertar Control</title>
   <link rel="icon" type="image/png" href="/icons/apertar.png">
   <link rel="apple-touch-icon" href="/icons/apertar.png">
@@ -360,6 +365,383 @@ std::string_view webControlPageHtml()
 
     .icon-button:active {
       transform: scale(0.96);
+    }
+
+    /* Camera view: the preview fills the screen, with the touch UI's camera page on top (top row FPS, ISO, SHUTTER,
+       WB and settings; FORMAT bottom left, MEDIA and POWER bottom right; clips, timecode and REC bottom centre).
+       The settings button goes back to the menus. Sizes follow CameraPage.qml's compact layouts. */
+    .cv-top,
+    .cv-chips,
+    .cv-stats,
+    .cv-round,
+    .cv-sheet {
+      display: none;
+    }
+
+    html.camera-view,
+    html.camera-view body {
+      overflow: hidden;
+      background: #000000;
+    }
+
+    html.camera-view .topbar {
+      visibility: hidden;
+    }
+
+    html.camera-view .preview-stage {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      aspect-ratio: auto;
+      min-height: 0;
+      background: #000000;
+      border-radius: 0;
+      --cv-safe-top: max(12px, env(safe-area-inset-top));
+      --cv-safe-bottom: max(12px, env(safe-area-inset-bottom));
+      --cv-safe-left: max(12px, env(safe-area-inset-left));
+      --cv-safe-right: max(12px, env(safe-area-inset-right));
+    }
+
+    html.camera-view .preview-stage .preview-stream,
+    html.camera-view .preview-stage .preview-processed-canvas {
+      object-fit: contain;
+    }
+
+    html.camera-view .preview-stage.recording-frame::after {
+      border-radius: 0;
+    }
+
+    html.camera-view .preview-badges {
+      display: none;
+    }
+
+    html.camera-view .toast {
+      z-index: 1000;
+    }
+
+    html.camera-view .cv-top {
+      position: absolute;
+      top: var(--cv-safe-top);
+      left: var(--cv-safe-left);
+      right: var(--cv-safe-right);
+      z-index: 3;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Each setting as a WebUI pill with a dropdown caret; the open one turns white, as a selected pill. */
+    .cv-cell {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 7px;
+      height: 42px;
+      padding: 0 14px 0 15px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(0, 0, 0, 0.68);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #ffffff;
+      white-space: nowrap;
+      line-height: 42px;
+    }
+
+    .cv-cell.open {
+      background: #ffffff;
+      border-color: rgba(255, 255, 255, 0.9);
+      color: #09090b;
+    }
+
+    .cv-cell-label {
+      font-size: 11px;
+      letter-spacing: 1.5px;
+      opacity: 0.65;
+    }
+
+    .cv-cell-value {
+      font-size: 17px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cv-cell-value::after {
+      content: "⌄";
+      margin-left: 6px;
+      font-weight: 400;
+      opacity: 0.75;
+    }
+
+    .cv-settings {
+      margin-left: auto;
+      width: 42px;
+      padding: 0;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .cv-settings img {
+      width: 22px;
+      height: 22px;
+    }
+
+    html.camera-view .cv-chips {
+      position: absolute;
+      top: calc(var(--cv-safe-top) + 52px);
+      left: 0;
+      right: 0;
+      z-index: 2;
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .cv-chip {
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 5px 12px;
+      font-size: 12px;
+      letter-spacing: 1.5px;
+      color: #ffffff;
+    }
+
+    .cv-chip.recording {
+      background: rgba(220, 38, 38, 0.85);
+      border-color: rgba(255, 120, 120, 0.6);
+    }
+
+    .cv-chip-drop {
+      background: rgba(245, 158, 11, 0.9);
+      color: #111111;
+    }
+
+    .cv-chip[hidden] {
+      display: none;
+    }
+
+    html.camera-view .cv-stats {
+      position: absolute;
+      bottom: var(--cv-safe-bottom);
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: min(24vw, 190px);
+      pointer-events: none;
+    }
+
+    html.camera-view .cv-left {
+      left: var(--cv-safe-left);
+    }
+
+    html.camera-view .cv-right {
+      right: var(--cv-safe-right);
+      text-align: right;
+    }
+
+    .cv-line-label {
+      font-size: 10px;
+      letter-spacing: 2px;
+      color: rgba(255, 255, 255, 0.6);
+    }
+
+    .cv-line-value {
+      font-size: 17px;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cv-line-sub {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.5);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    html.camera-view .preview-footer {
+      left: 50%;
+      right: auto;
+      bottom: var(--cv-safe-bottom);
+      transform: translateX(-50%);
+      align-items: center;
+      gap: 12px;
+      z-index: 3;
+      display: flex;
+      width: max-content;
+      max-width: calc(100vw - 24px);
+      flex-wrap: nowrap;
+    }
+
+    html.camera-view .cv-round {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 58px;
+      height: 58px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(20, 20, 20, 0.7);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    html.camera-view .cv-round:disabled {
+      opacity: 0.4;
+    }
+
+    html.camera-view .time-card {
+      min-width: 0;
+      height: 52px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(20, 20, 20, 0.7);
+    }
+
+    html.camera-view .time-card.recording {
+      background: rgba(107, 35, 0, 0.55);
+      border-color: rgba(255, 68, 68, 0.4);
+    }
+
+    html.camera-view .timecode-value {
+      font-family: inherit;
+      font-size: 26px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+    }
+
+    html.camera-view .record-button {
+      width: 74px;
+      height: 74px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(20, 20, 20, 0.75);
+      box-shadow: none;
+    }
+
+    html.camera-view .record-button.recording {
+      border-color: rgba(255, 68, 68, 0.7);
+      background: rgba(255, 68, 68, 0.25);
+      box-shadow: 0 0 0 7px rgba(255, 68, 68, 0.22);
+    }
+
+    html.camera-view .record-icon-dot {
+      width: 30px;
+      height: 30px;
+      background: #ff3b30;
+    }
+
+    html.camera-view .record-icon-stop {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+    }
+
+    html.camera-view .cv-sheet:not([hidden]) {
+      display: flex;
+      position: fixed;
+      inset: 0;
+      z-index: 950;
+      justify-content: center;
+      align-items: flex-start;
+      padding: calc(max(12px, env(safe-area-inset-top)) + 54px) 12px 12px;
+      background: rgba(0, 0, 0, 0.35);
+    }
+
+    .cv-sheet-card {
+      width: min(560px, 100%);
+      max-height: 100%;
+      overflow: auto;
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(20, 20, 20, 0.94);
+      padding: 14px 16px 18px;
+    }
+
+    .cv-sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .cv-sheet-title {
+      font-size: 12px;
+      letter-spacing: 2px;
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    .cv-sheet-body .select-topline {
+      display: none;
+    }
+
+    /* Phone held upright: the picture in the middle, the controls in the black above and below it. */
+    @media (max-aspect-ratio: 1/1) {
+      html.camera-view .cv-chips {
+        top: calc(var(--cv-safe-top) + 102px);
+      }
+
+      html.camera-view .cv-stats {
+        bottom: calc(var(--cv-safe-bottom) + 96px);
+        width: 44vw;
+      }
+
+      html.camera-view .preview-footer {
+        gap: 10px;
+      }
+
+      html.camera-view .time-card {
+        padding: 0 12px;
+      }
+
+      html.camera-view .timecode-value {
+        font-size: 22px;
+      }
+
+      html.camera-view .cv-sheet:not([hidden]) {
+        padding-top: calc(max(12px, env(safe-area-inset-top)) + 102px);
+      }
+    }
+
+    @media (max-height: 430px) {
+      html.camera-view .cv-stats {
+        gap: 6px;
+      }
+
+      html.camera-view .record-button {
+        width: 62px;
+        height: 62px;
+      }
+
+      html.camera-view .cv-round {
+        width: 50px;
+        height: 50px;
+      }
+
+      html.camera-view .time-card {
+        height: 44px;
+      }
+
+      html.camera-view .timecode-value {
+        font-size: 22px;
+      }
+    }
+
+    .icon-svg {
+      width: 20px;
+      height: 20px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .icon-image {
@@ -5400,6 +5782,9 @@ std::string_view webControlPageHtml()
         <button class="icon-button" id="settingsButton" aria-label="Open settings">
           <img class="icon-image" src="/icons/settings.png" alt="">
         </button>
+        <button class="icon-button" id="cameraViewButton" type="button" aria-label="Camera view" title="Camera view">
+          <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+        </button>
       </div>
     </header>
 
@@ -5468,6 +5853,15 @@ std::string_view webControlPageHtml()
             </div>
             <div class="preview-grid"></div>
 
+            <!-- Camera view (top-bar button): the touch UI's camera page over the full-screen preview. -->
+            <div class="cv-top" id="cvTop"></div>
+            <div class="cv-chips" id="cvChips">
+              <span class="cv-chip" id="cvStatusChip">READY</span>
+              <span class="cv-chip cv-chip-drop" id="cvDropChip" hidden></span>
+            </div>
+            <div class="cv-stats cv-left" id="cvStatsLeft"></div>
+            <div class="cv-stats cv-right" id="cvStatsRight"></div>
+
             <div class="preview-badges left">
               <span class="badge" id="resolutionBadge">4K</span>
               <span class="badge" id="fpsBadge">24 FPS</span>
@@ -5488,6 +5882,9 @@ std::string_view webControlPageHtml()
             </div>
 
             <div class="preview-footer">
+              <button class="cv-round" id="cvClipsButton" type="button" aria-label="Clips" title="Clips">
+                <img class="icon-image" src="/icons/folder.png" alt="">
+              </button>
               <div class="footer-left">
                 <div class="vu-meter hidden" id="vuMeter" role="meter" aria-label="Audio input level"
                      aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="vu-bars" id="vuBars"></div></div>
@@ -7960,6 +8357,15 @@ std::string_view webControlPageHtml()
     <div class="loading-card">Connecting to ApertarCore...</div>
   </div>
 
+  <div class="cv-sheet" id="cvSheet" hidden>
+    <div class="cv-sheet-card" id="cvSheetCard">
+      <div class="cv-sheet-head">
+        <span class="cv-sheet-title" id="cvSheetTitle"></span>
+        <button class="pill-button" id="cvSheetDone" type="button">Done</button>
+      </div>
+      <div class="cv-sheet-body" id="cvSheetBody"></div>
+    </div>
+  </div>
   <div class="toast" id="toast"></div>
 
   <script>
@@ -21841,6 +22247,216 @@ std::string_view webControlPageHtml()
         note.textContent = "WebUI port: " + snapshot.web_port + ".";
     }
 
+    // Camera view (top-bar button): the preview full screen with the touch UI's camera page on top. The cells read the
+    // values this page already shows, a tap opens that control's own section from Camera settings in a sheet, REC is
+    // the page's record button, and the settings button goes back to the menus. Computers, Android and iPad also go
+    // full screen; on iPhone the WebUI opened from its home-screen icon runs without Safari's bars.
+    const cameraView = { active: false, timer: 0, open: null, home: null, hintShown: false, lifted: [], viewport: "" };
+    const cvCells = [
+      { key: "fps", label: "FPS", section: '[data-dual-tie="fps"]', value: () => cvBadge("fpsBadge", /\s*FPS$/i) },
+      { key: "iso", label: "ISO", section: '[data-dual-tie="iso"]', value: () => cvBadge("isoBadge", /^ISO\s*/i) },
+      { key: "shutter", label: "SHUTTER", section: '[data-dual-tie="shutter"]', value: () => cvActivePill("shutterOptions") },
+      { key: "wb", label: "WB", section: '[data-dual-tie="wb"]', value: () => cvBadge("wbBadge", /^WB\s*/i) },
+    ];
+    const cvLines = {
+      cvStatsLeft: [
+        { label: "FORMAT", value: () => cvText("resolutionBadge"), sub: () => cvActivePill("resolutionOptions", true) },
+      ],
+      cvStatsRight: [
+        { label: "MEDIA", value: () => cvText("settingsMediaTimeLeftValue"), sub: () => cvText("settingsMediaTypeValue") },
+        { label: "POWER", value: () => cvText("batteryValue"), sub: () => cvText("powerValue") },
+      ],
+    };
+
+    function cvText(id) {
+      const el = document.getElementById(id);
+      const text = el ? el.textContent.trim() : "";
+      return text || "--";
+    }
+
+    function cvBadge(id, strip) {
+      return cvText(id).replace(strip, "") || "--";
+    }
+
+    function cvActivePill(id, subOnly) {
+      const pill = document.querySelector("#" + id + " .pill-button.active");
+      if (!pill)
+        return subOnly ? "" : "--";
+      if (subOnly) {
+        const sub = pill.querySelector(".pill-sub");
+        return sub ? sub.textContent.trim() : "";
+      }
+      const copy = pill.cloneNode(true);
+      copy.querySelectorAll(".pill-sub").forEach((node) => node.remove());
+      return copy.textContent.trim() || "--";
+    }
+
+    function cvBuild() {
+      const top = document.getElementById("cvTop");
+      if (top.childElementCount)
+        return;
+      cvCells.forEach((cell) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cv-cell";
+        button.dataset.key = cell.key;
+        button.innerHTML = '<span class="cv-cell-label"></span><span class="cv-cell-value">--</span>';
+        button.firstChild.textContent = cell.label;
+        button.addEventListener("click", () => cvToggleSheet(cell));
+        top.appendChild(button);
+      });
+      const back = document.createElement("button");
+      back.type = "button";
+      back.className = "cv-cell cv-settings";
+      back.setAttribute("aria-label", "Menus");
+      back.title = "Menus";
+      back.innerHTML = '<img src="/icons/settings.png" alt="">';
+      back.addEventListener("click", () => setCameraView(false));
+      top.appendChild(back);
+      Object.keys(cvLines).forEach((hostId) => {
+        const host = document.getElementById(hostId);
+        cvLines[hostId].forEach(() => {
+          const line = document.createElement("div");
+          line.innerHTML = '<div class="cv-line-label"></div><div class="cv-line-value"></div><div class="cv-line-sub"></div>';
+          host.appendChild(line);
+        });
+      });
+    }
+
+    function cvRefresh() {
+      document.querySelectorAll("#cvTop .cv-cell[data-key]").forEach((button, index) => {
+        button.lastChild.textContent = cvCells[index].value();
+        button.classList.toggle("open", !!cameraView.open && cameraView.open.key === cvCells[index].key);
+      });
+      Object.keys(cvLines).forEach((hostId) => {
+        Array.from(document.getElementById(hostId).children).forEach((line, index) => {
+          const spec = cvLines[hostId][index];
+          line.children[0].textContent = spec.label;
+          line.children[1].textContent = spec.value();
+          line.children[2].textContent = spec.sub() || "\u00A0";
+          line.hidden = line.children[1].textContent === "--";   // no reading on this camera (POWER without a sensor)
+        });
+      });
+      const status = cvText("recordingStatus");
+      const chip = document.getElementById("cvStatusChip");
+      chip.textContent = status;
+      chip.classList.toggle("recording", document.getElementById("recordButton").classList.contains("recording"));
+      const dropSource = document.getElementById("droppedFrameBadge");
+      const drop = document.getElementById("cvDropChip");
+      drop.hidden = !dropSource || dropSource.hidden || !dropSource.textContent.trim();
+      drop.textContent = dropSource ? dropSource.textContent.trim() : "";
+      document.getElementById("cvClipsButton").disabled = document.getElementById("recordButton").classList.contains("recording");
+    }
+
+    function cvToggleSheet(cell) {
+      const reopen = !cameraView.open || cameraView.open.key !== cell.key;
+      cvCloseSheet();
+      if (!reopen)
+        return;
+      const section = document.querySelector("#cameraStack " + cell.section);
+      if (!section)
+        return;
+      cameraView.home = document.createComment("camera view");
+      section.parentNode.insertBefore(cameraView.home, section);
+      document.getElementById("cvSheetBody").appendChild(section);
+      document.getElementById("cvSheetTitle").textContent = cell.label;
+      document.getElementById("cvSheet").hidden = false;
+      cameraView.open = cell;
+      cvRefresh();
+    }
+
+    function cvCloseSheet() {
+      if (cameraView.open && cameraView.home) {
+        const section = document.getElementById("cvSheetBody").firstElementChild;
+        if (section)
+          cameraView.home.parentNode.insertBefore(section, cameraView.home);
+        cameraView.home.remove();
+      }
+      cameraView.open = null;
+      cameraView.home = null;
+      document.getElementById("cvSheet").hidden = true;
+    }
+
+    function cvIsIphone() {
+      return /iPhone|iPod/.test(navigator.userAgent);
+    }
+
+    function cvStandalone() {
+      return window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+    }
+
+    function setCameraView(on) {
+      if (cameraView.active === on)
+        return;
+      cameraView.active = on;
+      const stage = document.getElementById("previewStage");
+      const viewport = document.querySelector('meta[name="viewport"]');
+      if (on) {
+        cvBuild();
+        // A fixed element stays inside an ancestor that has a transform, filter or z-index; lift those while the view is on.
+        cameraView.lifted = [];
+        for (let el = stage.parentElement; el && el !== document.body; el = el.parentElement) {
+          const style = getComputedStyle(el);
+          const backdrop = style.backdropFilter || style.webkitBackdropFilter || "none";
+          if (style.transform !== "none" || style.filter !== "none" || backdrop !== "none"
+              || (style.contain && style.contain !== "none") || style.zIndex !== "auto") {
+            cameraView.lifted.push([el, el.getAttribute("style")]);
+            el.style.transform = "none";
+            el.style.filter = "none";
+            el.style.backdropFilter = "none";
+            el.style.webkitBackdropFilter = "none";
+            el.style.contain = "none";
+            el.style.zIndex = "auto";
+          }
+        }
+        cameraView.viewport = viewport.getAttribute("content");
+        viewport.setAttribute("content", cameraView.viewport + ", viewport-fit=cover");
+        document.documentElement.classList.add("camera-view");
+        cvRefresh();
+        cameraView.timer = window.setInterval(cvRefresh, 300);
+        const page = document.documentElement;
+        const request = page.requestFullscreen || page.webkitRequestFullscreen;
+        if (request && !document.fullscreenElement && !document.webkitFullscreenElement) {
+          try {
+            const result = request.call(page);
+            if (result && result.catch)
+              result.catch(() => {});
+          } catch (error) {
+          }
+        }
+        if (cvIsIphone() && !cvStandalone() && !cameraView.hintShown) {
+          cameraView.hintShown = true;
+          showToast("Full screen on iPhone: Share, then Add to Home Screen, then open Apertar from its icon.", false);
+          clearTimeout(state.toastTimer);
+          state.toastTimer = window.setTimeout(() => document.getElementById("toast").classList.remove("visible"), 7000);
+        }
+      } else {
+        cvCloseSheet();
+        clearInterval(cameraView.timer);
+        document.documentElement.classList.remove("camera-view");
+        viewport.setAttribute("content", cameraView.viewport);
+        cameraView.lifted.forEach(([el, style]) => {
+          if (style === null)
+            el.removeAttribute("style");
+          else
+            el.setAttribute("style", style);
+        });
+        cameraView.lifted = [];
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+          try {
+            const result = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+            if (result && result.catch)
+              result.catch(() => {});
+          } catch (error) {
+          }
+        }
+      }
+      try {
+        window.localStorage.setItem("apertarCameraView", on ? "1" : "0");
+      } catch (error) {
+      }
+    }
+
     async function applyHotspotSettings() {
       const ssidInput = document.getElementById("settingsHotspotSsid");
       const passwordInput = document.getElementById("settingsHotspotPassword");
@@ -25909,6 +26525,37 @@ std::string_view webControlPageHtml()
       });
       document.getElementById("applyDateTimeButton").addEventListener("click", applyDateTimeSettings);
       document.getElementById("applyHotspotButton").addEventListener("click", applyHotspotSettings);
+      {
+        document.getElementById("cameraViewButton").addEventListener("click", () => setCameraView(true));
+        document.getElementById("cvClipsButton").addEventListener("click", () => {
+          setCameraView(false);
+          setMediaBrowserOpen(true);
+        });
+        document.getElementById("cvSheetDone").addEventListener("click", cvCloseSheet);
+        document.getElementById("cvSheet").addEventListener("click", (event) => {
+          if (event.target.id === "cvSheet")
+            cvCloseSheet();
+          // FPS, ISO and shutter close on a pick, as on the touch UI; WB stays open for its slider.
+          else if (event.target.closest(".pill-button") && cameraView.open && cameraView.open.key !== "wb"
+                   && event.target.id !== "cvSheetDone")
+            window.setTimeout(cvCloseSheet, 180);
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !cameraView.active)
+            return;
+          if (cameraView.open)
+            cvCloseSheet();
+          else
+            setCameraView(false);
+        });
+        let reopen = false;
+        try {
+          reopen = window.localStorage.getItem("apertarCameraView") === "1";
+        } catch (error) {
+        }
+        if (reopen)
+          setCameraView(true);
+      }
       document.getElementById("settingsHotspotSsid").addEventListener("input", (event) => { event.target.dataset.dirty = "1"; });
       pollM5LastInput();
       document.getElementById("settingsFanModeSelect").addEventListener("change", applyFanModeSelection);
