@@ -22809,10 +22809,11 @@ std::string_view webControlPageHtml()
     }
 
     function cvVu() {
-      // The audio meter as the HDMI's panel, shown with the page's meter; 18 segments, red outline while sound records.
+      // The audio meter as the HDMI's panel, shown with the page's meter while a microphone is connected; 18 segments,
+      // red outline while sound records.
       const meter = document.getElementById("vuMeter");
       const vu = document.getElementById("cvVu");
-      vu.hidden = !meter || meter.classList.contains("hidden");
+      vu.hidden = !meter || meter.classList.contains("hidden") || !currentAudioOptions(state.snapshot).hasInputDevices;
       vu.classList.toggle("recording", !!meter && meter.classList.contains("recording"));
       const vuBars = document.getElementById("cvVuBars");
       if (vuBars.children.length !== 18)
