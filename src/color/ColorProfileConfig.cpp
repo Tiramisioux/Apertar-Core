@@ -584,9 +584,12 @@ void readCalibration(yaml_document_t &doc, yaml_node_t *algorithm, TuningCalibra
         if (!curve) out.calibratedAwb = false;
         if (curve && (values.size() < 6 || values.size() % 3)) throw std::runtime_error("Incomplete CT curve");
         for (size_t i = 0; i < values.size(); i += 3) {
-            if (values[i] < 1000 || values[i] > 30000 || values[i + 1] <= 0 || values[i + 2] <= 0 ||
-                (!out.curve.empty() && values[i] <= out.curve.back()[0]))
+            if (values[i] < 1000 || values[i] > 30000 || values[i + 1] <= 0 || values[i + 2] <= 0)
                 throw std::runtime_error("Invalid CT curve");
+            // A point whose colour temperature is at or below the one before it is skipped: the stock IMX283 tuning
+            // has three (8750 then 8400, 9300 then 8980, 9460 then 9176), and libcamera accepts that curve.
+            if (!out.curve.empty() && values[i] <= out.curve.back()[0])
+                continue;
             out.curve.push_back({values[i], values[i + 1], values[i + 2]});
         }
     }
