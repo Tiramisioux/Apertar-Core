@@ -5901,12 +5901,12 @@ std::string_view webControlPageHtml()
                   </select>
                 </label>
               </div>
-              <div class="settings-field-grid" id="settingsCdngLogField" data-search="log cinemate encode bit depth">
+              <div class="settings-field-grid" id="settingsCdngLogField" data-search="dng encoding log linear cinemate storage bit depth">
                 <label class="field-stack field-span-2">
-                  <span class="input-label">Log</span>
+                  <span class="input-label">DNG encoding</span>
                   <div class="pill-grid" id="settingsCdngLogOptions"></div>
-                  <p class="settings-card-copy" id="settingsCdngLogNote">Linear storage.</p>
-                  <span class="subtle-note">Makes Clear HDR 16-bit files a quarter smaller. Costs 2 to 3 fps in 4K and 0 fps in HD; SDR is unchanged.</span>
+                  <p class="settings-card-copy" id="settingsCdngLogNote">Stores the sensor's values as they are.</p>
+                  <span class="subtle-note" id="settingsCdngLogEffect"></span>
                 </label>
               </div>
               <div class="settings-field-grid hidden" id="settingsBufferModeField" data-search="buffer ram frames queue safety stop dropped">
@@ -9901,7 +9901,7 @@ std::string_view webControlPageHtml()
       controls.appendChild(createLadderSelect("Format", ladderFormatOptions(step, state.ladderServer), ladderStepFormatSet(step), locked,
         (value) => ladderEditStep(step, { format: value })));
       if (step.log_available !== false)
-        controls.appendChild(createLadderSelect("Log", [{ value: "auto", label: "Auto" }, { value: "on", label: "On" }, { value: "off", label: "Off" }],
+        controls.appendChild(createLadderSelect("DNG encoding", [{ value: "auto", label: "Auto" }, { value: "on", label: "Log" }, { value: "off", label: "Linear" }],
           step.log_set === "on" || step.log_set === "off" ? step.log_set : "auto", locked, (value) => ladderEditStep(step, { log: value })));
       if (ladderCurrentSteps().length > 1) {
         const remove = createDomElement("button", "ladder-remove", "×");
@@ -18032,22 +18032,33 @@ std::string_view webControlPageHtml()
       const cdngLogBits = Number(snapshot.cdng_log_bits) || 0;
       document.getElementById("settingsCdngLogField").classList.toggle("hidden", recordFormatText !== "CinemaDNG" || !cdngLogAvailable);
       buildOptionButtons("settingsCdngLogOptions", [
-        { value: "Off", label: "Off", enabled: !isRecording },
-        { value: "On", label: "On", enabled: !isRecording }
-      ], cdngLogSetting === "off" ? "Off" : "On", async (value) => {
+        { value: "Linear", label: "Linear", enabled: !isRecording },
+        { value: "Log", label: "Log", enabled: !isRecording }
+      ], cdngLogSetting === "off" ? "Linear" : "Log", async (value) => {
         try {
-          await sendCommand({ cmd: "set_cdng_log", value: value === "On" ? "auto" : "off" });
+          await sendCommand({ cmd: "set_cdng_log", value: value === "Log" ? "auto" : "off" });
         } catch (error) {
           showToast(error.message, true);
         }
       }, 2);
+      // DNG encoding is how the raw values are stored, not a look: every Log DNG carries its curve back to linear
+      // (a LinearizationTable), so raw software opens it as linear raw and no LUT is needed.
+      const dngSensorBits = Number(snapshot.raw_bit_depth) || 0;
       setText("settingsCdngLogNote", cdngLogBits > 0 && snapshot.cdng_log_applied === false
-        ? "Log applies in Clear HDR (16-bit): outside it the sensor chip already compresses the raw stream. The files stay linear."
+        ? "Log is set; the current mode stores the sensor's " + dngSensorBits + "-bit values as they are."
         : cdngLogBits > 0
-        ? "Stores " + cdngLogBits + "-bit (from " + snapshot.raw_bit_depth + "-bit sensor data)."
+        ? "Stores " + cdngLogBits + "-bit log values from the " + dngSensorBits + "-bit sensor data. Each DNG carries the curve back to linear, " +
+          "so Resolve and other raw software open it as linear raw: grade it as with Linear."
         : (cdngLogSetting !== "off"
-          ? "Records linear: the chosen depth is at or above the sensor depth."
-          : "Linear storage."));
+          ? "Log is set; the sensor depth has no step below it, so the files store its " + dngSensorBits + "-bit values."
+          : "Stores the sensor's " + dngSensorBits + "-bit values as they are."));
+      // What Log saves, by the sensor depth in use (Clear HDR 16-bit steps down to 12, other modes one step: 12 to 10).
+      const logStepDown = { 16: 12, 12: 10, 10: 8 }[dngSensorBits] || 0;
+      setText("settingsCdngLogEffect", snapshot.clear_hdr === true && dngSensorBits === 16
+        ? "Log: files a quarter smaller (12 of 16 bits); 2 to 3 fps lower in 4K, the same fps in HD."
+        : (snapshot.clear_hdr === true || logStepDown === 0
+          ? ""
+          : "Log: smaller files, " + logStepDown + " bits per pixel instead of " + dngSensorBits + "."));
       const bufferSetting = snapshot.buffer_setting === "ram" ? "ram" : (snapshot.buffer_setting === "frames" ? "frames" : "");
       document.getElementById("settingsBufferModeField").classList.toggle("hidden",
         !bufferSetting || (recordFormatText !== "CinemaDNG" && recordFormatText !== "MLV"));
