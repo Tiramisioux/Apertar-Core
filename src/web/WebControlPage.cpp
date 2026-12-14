@@ -371,6 +371,7 @@ std::string_view webControlPageHtml()
        FORMAT, FPS, ISO, SHUTTER, WB; RESOLUTION bottom left, MEDIA and POWER bottom right; clips, timecode and REC bottom centre).
        The settings button goes back to the menus. Sizes follow CameraPage.qml's compact layouts. */
     .cv-top,
+    .cv-remotes,
     .cv-clips,
     .cv-lens-line,
     .cv-res,
@@ -745,6 +746,27 @@ std::string_view webControlPageHtml()
     html.camera-view .cv-right {
       right: var(--cv-safe-right);
       text-align: right;
+    }
+
+    /* Settings > Monitoring > External monitor > Info overlay Off: the numbers, RESOLUTION, MEDIA, POWER and the
+       remotes leave the view, as on the HDMI; the audio meter, status pill, timecode, REC and the buttons stay. */
+    html.camera-view.cv-info-off .preview-stage .cv-top,
+    html.camera-view.cv-info-off .preview-stage .cv-lens-line,
+    html.camera-view.cv-info-off .preview-stage .cv-res,
+    html.camera-view.cv-info-off .preview-stage .cv-stats,
+    html.camera-view.cv-info-off .preview-stage .cv-remotes {
+      display: none;
+    }
+
+    /* Remote batteries left of MEDIA, as on the HDMI (Settings > Monitoring > Remote battery). */
+    html.camera-view .cv-remotes {
+      position: absolute;
+      z-index: 2;
+      display: flex;
+      gap: 14px;
+      text-align: right;
+      pointer-events: none;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     }
 
     .cv-line-label {
@@ -6118,6 +6140,7 @@ std::string_view webControlPageHtml()
             </div>
             <div class="cv-stats cv-left" id="cvStatsLeft"></div>
             <div class="cv-stats cv-right" id="cvStatsRight"></div>
+            <div class="cv-remotes" id="cvRemotes"></div>
 
             <div class="preview-badges left">
               <span class="badge" id="resolutionBadge">4K</span>
@@ -7045,7 +7068,7 @@ std::string_view webControlPageHtml()
                 <div class="field-stack field-span-2" id="hdmiRemoteBatteryRow" hidden>
                   <span class="input-label">Remote battery</span>
                   <div class="stack" id="hdmiRemoteBatteryRows"></div>
-                  <span class="subtle-note">Each M5Stick remote's battery, left of the drive's minutes remaining, as a percent or as minutes left (USB on USB power): REMOTE with one remote, R0, R1 and so on with several.</span>
+                  <span class="subtle-note">Each M5Stick remote's battery on the HDMI and in the WebUI camera view, left of the drive's minutes remaining, as a percent or as minutes left (USB on USB power): REMOTE with one remote, R0, R1 and so on with several.</span>
                 </div>
               </div>
             </div>
@@ -22674,6 +22697,9 @@ std::string_view webControlPageHtml()
       chip.classList.toggle("writing", status === "WRITING");
       chip.classList.toggle("preroll", status === "PRE-ROLL");
       cvVu();
+      const uiState = (state.snapshot && state.snapshot.ui) || {};
+      document.documentElement.classList.toggle("cv-info-off", uiState.external_monitor_info_overlay === "Off");
+      cvRemotesRender();
       // Safari can show an MJPEG stream without a load event; the picture having a size is enough here.
       const stream = document.getElementById("previewStream");
       if (stream && stream.naturalWidth > 0 && !document.getElementById("previewOverlay").classList.contains("hidden")
@@ -22729,6 +22755,54 @@ std::string_view webControlPageHtml()
         return;
       }
       toggleRecord();
+    }
+
+    // The remotes the HDMI overlay shows (ApertarControlBridge::applyRemoteState): used, connected, battery not Off;
+    // REMOTE with one remote in use, else R0, R1 ...; percent, or minutes left ("USB" on USB power) in Time left.
+    function cvRemoteItems() {
+      const used = (m5Remotes.list || []).filter((remote) => remote.used);
+      const items = [];
+      used.forEach((remote, index) => {
+        const mode = remote.hdmi_battery === true ? "percent" : (remote.hdmi_battery || "off");
+        if (!remote.connected || mode === "off")
+          return;
+        const percent = typeof remote.battery_percent === "number" && remote.battery_percent >= 0 ? remote.battery_percent + "%" : "N/A";
+        const minutes = typeof remote.minutes_left === "number" ? remote.minutes_left : -1;
+        items.push({ label: used.length === 1 ? "REMOTE" : "R" + index,
+                     text: mode !== "time" ? percent : remote.usb ? "USB" : minutes >= 0 ? minutes + " MIN" : percent });
+      });
+      return items;
+    }
+
+    function cvRemotesRender() {
+      const host = document.getElementById("cvRemotes");
+      const right = document.getElementById("cvStatsRight");
+      const items = cvRemoteItems();
+      host.textContent = "";
+      items.forEach((item) => {
+        const column = document.createElement("div");
+        column.innerHTML = '<div class="cv-line-label"></div><div class="cv-line-value"></div>';
+        column.children[0].textContent = item.label;
+        column.children[1].textContent = item.text;
+        host.appendChild(column);
+      });
+      if (!items.length)
+        return;
+      // Beside MEDIA: the same bottom line, 14 px left of the right column's text.
+      const media = right.firstElementChild;
+      const rightBox = right.getBoundingClientRect();
+      const mediaBox = media && !media.hidden ? media.getBoundingClientRect() : rightBox;
+      const textLeft = media && !media.hidden
+        ? Math.min(...Array.from(media.children).map((child) => {
+            const range = document.createRange();
+            range.selectNodeContents(child);
+            const box = range.getBoundingClientRect();
+            return box.width > 0 ? box.left : rightBox.right;
+          }))
+        : rightBox.right;
+      const stage = document.getElementById("previewStage").getBoundingClientRect();
+      host.style.right = Math.round(stage.right - textLeft + 14) + "px";
+      host.style.bottom = Math.round(stage.bottom - mediaBox.bottom) + "px";
     }
 
     function cvVu() {
