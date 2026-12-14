@@ -649,30 +649,31 @@ std::string_view webControlPageHtml()
     .cv-vu-bars span.on.mid { background: #ffd55a; }
     .cv-vu-bars span.on.high { background: #ff5d5d; }
 
+    /* The HDMI's status pill scaled to the meter: there 44 px high beside a 40 px meter, 20 px text, 12 px dot. */
     .cv-chip {
-      height: 34px;
+      height: 28px;
       box-sizing: border-box;
-      border-radius: 17px;
-      padding: 0 12px;
+      border-radius: 14px;
+      padding: 0 10px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       background: rgba(0, 0, 0, 0.44);
       border: 1px solid rgba(255, 255, 255, 0.04);
       transition: background 0.22s, border-color 0.22s;
     }
 
     .cv-chip-dot {
-      width: 10px;
-      height: 10px;
+      width: 8px;
+      height: 8px;
       border-radius: 999px;
       background: #00c951;
     }
 
     .cv-chip-text {
-      font-size: 14px;
+      font-size: 12.5px;
       font-weight: 700;
-      letter-spacing: 1.8px;
+      letter-spacing: 1.2px;
       color: #ffffff;
       text-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
     }
@@ -708,15 +709,15 @@ std::string_view webControlPageHtml()
 
     /* The HDMI's DroppedFrameWarning: amber count in a dark amber pill. */
     .cv-chip-drop {
-      min-width: 24px;
-      height: 24px;
+      min-width: 19px;
+      height: 19px;
       box-sizing: border-box;
-      padding: 0 7px;
-      border-radius: 12px;
+      padding: 0 6px;
+      border-radius: 9.5px;
       background: rgba(59, 42, 19, 0.9);
       border: 1px solid rgba(170, 121, 55, 0.75);
       color: #ffd27a;
-      font-size: 14px;
+      font-size: 11px;
       font-weight: 700;
       display: flex;
       align-items: center;
