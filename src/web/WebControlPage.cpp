@@ -412,14 +412,19 @@ std::string_view webControlPageHtml()
       object-fit: contain;
     }
 
-    /* The red recording frame inside the screen's safe area with rounded corners, so the phone's own rounded corners,
-       notch and home bar leave all four sides and corners in view. */
+    /* The red recording frame along the screen's edge. On a phone with rounded screen corners (a safe area means one)
+       its corners follow the screen's, about 50 px on current iPhones, so the whole frame stays in view. */
     html.camera-view .preview-stage.recording-frame::after {
-      top: max(4px, env(safe-area-inset-top));
-      right: max(4px, env(safe-area-inset-right));
-      bottom: max(4px, env(safe-area-inset-bottom));
-      left: max(4px, env(safe-area-inset-left));
-      border-radius: 28px;
+      inset: 0;
+      border-radius: 0;
+    }
+
+    @supports (padding: max(0px, env(safe-area-inset-top))) {
+      @media (pointer: coarse) {
+        html.camera-view .preview-stage.recording-frame::after {
+          border-radius: 50px;
+        }
+      }
     }
 
     html.camera-view .preview-badges {
