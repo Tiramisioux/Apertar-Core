@@ -11944,6 +11944,31 @@ void ApertarCoreApp::handleSingleHardwareInputAction(const std::string &action)
         return;
     }
 
+    // Restart Apertar, reboot or shut down the Pi: as the WebUI's Restart / Power off (restart_system,
+    // power_off_system); refused while a take, timelapse or sound recording runs.
+    if (action == "apertar_restart" || action == "pi_reboot" || action == "pi_shutdown") {
+        if (camera_.isRecording() || soundRecordingActive() || camera_.timelapseActive() || cam1RecordingActive()) {
+            std::cerr << "Hardware input " << action << " ignored while recording or timelapse is active.\n";
+            return;
+        }
+        if (action == "pi_reboot") {
+            dispatch("restart_system");
+        } else if (action == "pi_shutdown") {
+            dispatch("power_off_system");
+        } else {
+            // Core restarts itself here, so the reply goes first and systemd does the rest.
+            std::thread([] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                std::string error;
+                const std::string units = "restart apertar-ui-direct apertar-core";
+                if (!runShellCommand("sudo -n systemctl --no-ask-password " + units, &error) &&
+                    !runShellCommand("systemctl --no-ask-password " + units, &error))
+                    std::cerr << "Restart Apertar: " << error << "\n";
+            }).detach();
+        }
+        return;
+    }
+
     if (action == "still_mode") {
         dispatch("set_photo_mode_enabled", {
             { "enabled", uiSettings.photoModeEnabled ? "false" : "true" },
