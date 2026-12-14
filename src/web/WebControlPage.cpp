@@ -949,12 +949,13 @@ std::string_view webControlPageHtml()
       }
 
 
+      /* Settings from the second row's labels (IRIS, FOCUS, WB) down, the clip browser under it. */
       html.camera-view .cv-back {
-        top: calc(var(--cv-safe-top) + 86px);
+        top: calc(var(--cv-safe-top) + 46px);
       }
 
       html.camera-view .cv-clips {
-        top: calc(var(--cv-safe-top) + 138px);
+        top: calc(var(--cv-safe-top) + 98px);
       }
 
       html.camera-view .cv-lens-line:not([hidden]) {
