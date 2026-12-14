@@ -22759,7 +22759,7 @@ std::string_view webControlPageHtml()
     }
 
     // The remotes the HDMI overlay shows (ApertarControlBridge::applyRemoteState): used, connected, battery not Off;
-    // REMOTE with one remote in use, else R0, R1 ...; percent, or minutes left ("USB" on USB power) in Time left.
+    // REMOTE with one remote in use, else R0, R1 ...; percent, or time left as "2h 14m" ("USB" on USB power) in Time left.
     function cvRemoteItems() {
       const used = (m5Remotes.list || []).filter((remote) => remote.used);
       const items = [];
@@ -22770,7 +22770,9 @@ std::string_view webControlPageHtml()
         const percent = typeof remote.battery_percent === "number" && remote.battery_percent >= 0 ? remote.battery_percent + "%" : "N/A";
         const minutes = typeof remote.minutes_left === "number" ? remote.minutes_left : -1;
         items.push({ label: used.length === 1 ? "REMOTE" : "R" + index,
-                     text: mode !== "time" ? percent : remote.usb ? "USB" : minutes >= 0 ? minutes + " MIN" : percent });
+                     text: mode !== "time" ? percent : remote.usb ? "USB"
+                       : minutes >= 60 ? Math.floor(minutes / 60) + "h " + (minutes % 60) + "m"
+                       : minutes >= 0 ? minutes + "m" : percent });
       });
       return items;
     }
