@@ -22557,7 +22557,7 @@ std::string_view webControlPageHtml()
       cvStatsLeft: [
       ],
       cvStatsRight: [
-        { label: "MEDIA", value: () => cvText("settingsMediaTimeLeftValue"), sub: () => cvText("settingsMediaTypeValue") },
+        { label: "MEDIA", value: () => cvText("settingsMediaTimeLeftValue"), sub: () => "" },
         { label: "POWER", value: () => cvText("batteryValue"), sub: () => cvText("powerValue") },
       ],
     };
@@ -22685,7 +22685,8 @@ std::string_view webControlPageHtml()
           const spec = cvLines[hostId][index];
           line.children[0].textContent = spec.label;
           line.children[1].textContent = spec.value();
-          line.children[2].textContent = spec.sub() || "\u00A0";
+          line.children[2].textContent = spec.sub();
+          line.children[2].hidden = line.children[2].textContent === "";
           line.hidden = line.children[1].textContent === "--";   // no reading on this camera (POWER without a sensor)
         });
       });
