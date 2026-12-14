@@ -10657,17 +10657,20 @@ std::string_view webControlPageHtml()
     const imx283RatioValues = [1, 4 / 3, 1.375, 1.5, 16 / 9, 1.85, 1.9, 2.0, 2.2, 2.2222, 2.35, 2.39, 2.5, 2.55];
 
     function imx283BitDepth(snapshot) {
+      if (imx283ProresVideo(snapshot))
+        return 12;
       return rawBitDepthNumber(snapshot && snapshot.raw_bit_depth) === 10 ? 10 : 12;
     }
 
-    // Core caps ProRes video to 3840x2160 (sanitizeSettingsForSensor): the 10-bit 4K UHD window is all there is.
+    // Core reads ProRes video from the 12-bit 2x2 binned readout (sanitizeSettingsForSensor): the 2.7K base and
+    // its ratio crops, the whole sensor width. The file is 10-bit 4:2:2.
     function imx283ProresVideo(snapshot) {
       return !stillCaptureForSnapshot(snapshot)
         && String((snapshot && snapshot.recording_format) || "").toLowerCase() === "prores";
     }
 
     function imx283BasesForSnapshot(snapshot) {
-      return imx283ProresVideo(snapshot) ? [imx283Bases[10][1]] : imx283Bases[imx283BitDepth(snapshot)];
+      return imx283ProresVideo(snapshot) ? [imx283Bases[12][1]] : imx283Bases[imx283BitDepth(snapshot)];
     }
 
     function imx283Sizes(base) {
@@ -10721,10 +10724,13 @@ std::string_view webControlPageHtml()
 
     // Core's apertar::imx283::normalise: a size that is a mode at the depth stays; the generic full HD / UHD
     // aliases become 2736x1540 at 12-bit and 3840x2160 at 10-bit; any other size takes the nearest mode of the
-    // depth (squared distance, the first row of the table on a tie). ProRes video is always 3840x2160.
+    // depth (squared distance, the first row of the table on a tie). ProRes video normalises at 12-bit and keeps a
+    // 2.7K 2x2 size; any other size becomes 2736x1824.
     function imx283NormalizedResolution(snapshot, value) {
-      if (imx283ProresVideo(snapshot))
-        return "3840x2160";
+      if (imx283ProresVideo(snapshot)) {
+        const normalized = imx283NormalizedResolution({ ...snapshot, recording_format: "cdng", raw_bit_depth: 12 }, value);
+        return imx283Sizes(imx283Bases[12][1]).indexOf(normalized) !== -1 ? normalized : "2736x1824";
+      }
       const sizes = imx283ModeOrder[imx283BitDepth(snapshot)];
       if (sizes.indexOf(value) !== -1)
         return value;

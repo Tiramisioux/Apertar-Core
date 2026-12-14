@@ -1504,10 +1504,12 @@ std::vector<Resolution> availablePcfResolutionOptions(const std::string &sensorN
     }
 
     if (sensor.find("imx283") != std::string::npos) {
-        // ProRes and H.264 video are 10-bit and capped to the 3840x2160 window (the sanitiser forces it).
-        if (!settings.photoModeEnabled &&
-            (settings.recordingFormat == RecordingFormat::Prores || settings.recordingFormat == RecordingFormat::H264))
-            return { { 3840, 2160 } };
+        // ProRes and H.264 video read the 12-bit 2x2 binned readout, 2.7K (the sanitiser forces it): ProRes its
+        // full 3:2 picture and the 16:9 crop, H.264 the 16:9 crop.
+        if (!settings.photoModeEnabled && settings.recordingFormat == RecordingFormat::Prores)
+            return { { 2736, 1824 }, { 2736, 1540 } };
+        if (!settings.photoModeEnabled && settings.recordingFormat == RecordingFormat::H264)
+            return { { 2736, 1540 } };
         if (settings.rawBitDepth == 10) {
             return {
                 { 5472, 3648 },

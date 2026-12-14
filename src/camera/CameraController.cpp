@@ -2460,7 +2460,7 @@ Resolution h264CaptureResolutionForSensor(SensorFamily sensorFamily)
     case SensorFamily::Imx294:
         return Resolution{ 4144, 2176 };
     case SensorFamily::Imx283:
-        return Resolution{ 3840, 2160 };    // the 10-bit MODE_1C window
+        return Resolution{ 2736, 1540 };    // the 16:9 size of the 12-bit 2x2 binned readout (2.7K, full width)
     case SensorFamily::Imx585:
         return Resolution{ 3840, 2160 };
     case SensorFamily::Imx577:
@@ -3804,12 +3804,17 @@ CaptureSettings sanitizeSettingsForSensor(CaptureSettings settings, SensorFamily
     if (sensorFamily == SensorFamily::Imx294)
         settings.resolution = normalizedImx294ResolutionForBitDepth(settings.resolution, settings.rawBitDepth);
     if (sensorFamily == SensorFamily::Imx283) {
+        // ProRes and H.264 read the 2x2 binned readout: the whole sensor at 2.7K, a 12-bit mode (the 10-bit
+        // 3840x2160 mode is a 1:1 window in the middle of the sensor). The sensor bit depth is 12; the file's
+        // is the codec's (ProRes 10-bit 4:2:2, H.264 8-bit 4:2:0).
+        const bool processedVideo = !settings.photoModeEnabled && isProcessedVideoFormat(settings.recordingFormat);
+        if (processedVideo)
+            settings.rawBitDepth = 12u;
         settings.resolution = normalizedImx283ResolutionForBitDepth(settings.resolution, settings.rawBitDepth);
-        // ProRes is capped to 3840x2160: its ISP output is RGB48 at the active size. The only mode that small
-        // is the 10-bit 3840x2160 window.
-        if (!settings.photoModeEnabled && settings.recordingFormat == RecordingFormat::Prores &&
-            (settings.resolution.width > 3840 || settings.resolution.height > 2160))
-            settings.resolution = Resolution{ 3840, 2160 };
+        // ProRes records the ISP's RGB48 output at the active size: 2736x1824 or one of its crops.
+        const imx283::Mode *mode = imx283::find(12u, settings.resolution.width, settings.resolution.height);
+        if (processedVideo && (!mode || mode->binning != 2))
+            settings.resolution = Resolution{ 2736, 1824 };
     }
 
     const double maxFps = modeMaximumFps(settings, sensorFamily);
