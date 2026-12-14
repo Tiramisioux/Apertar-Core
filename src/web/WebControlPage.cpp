@@ -955,17 +955,23 @@ std::string_view webControlPageHtml()
 
 
 
+      /* Upright: RESOLUTION, REMOTE and MEDIA on the bottom line; timecode, REC, READY and the meter above them. */
       html.camera-view .cv-res {
-        bottom: calc(var(--cv-safe-bottom) + 160px);
+        bottom: var(--cv-safe-bottom);
       }
 
       html.camera-view .cv-stats {
-        bottom: calc(var(--cv-safe-bottom) + 160px);
+        bottom: var(--cv-safe-bottom);
         width: 44vw;
       }
 
       html.camera-view .preview-footer {
         gap: 10px;
+        bottom: calc(var(--cv-safe-bottom) + 44px);
+      }
+
+      html.camera-view .cv-chips {
+        bottom: calc(var(--cv-safe-bottom) + 123px);
       }
 
       html.camera-view .time-card {
