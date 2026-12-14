@@ -572,12 +572,12 @@ std::string_view webControlPageHtml()
       position: absolute;
       left: 0;
       right: 0;
-      bottom: calc(var(--cv-safe-bottom) + 75px);
+      bottom: calc(var(--cv-safe-bottom) + 79px);
       z-index: 2;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 11px;
+      gap: 15px;
       pointer-events: none;
     }
 
@@ -831,11 +831,11 @@ std::string_view webControlPageHtml()
 
     html.camera-view .time-card {
       min-width: 0;
-      height: 52px;
+      height: 40px;
       padding: 0 16px;
       display: flex;
       align-items: center;
-      border-radius: 16px;
+      border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.1);
       background: rgba(20, 20, 20, 0.7);
     }
@@ -847,7 +847,7 @@ std::string_view webControlPageHtml()
 
     html.camera-view .timecode-value {
       font-family: inherit;
-      font-size: 26px;
+      font-size: 19px;
       font-weight: 400;
       font-variant-numeric: tabular-nums;
     }
@@ -969,11 +969,11 @@ std::string_view webControlPageHtml()
       }
 
       html.camera-view .time-card {
-        padding: 0 12px;
+        padding: 0 14px;
       }
 
       html.camera-view .timecode-value {
-        font-size: 22px;
+        font-size: 18px;
       }
 
       html.camera-view .cv-sheet:not([hidden]) {
@@ -983,7 +983,7 @@ std::string_view webControlPageHtml()
 
     @media (max-height: 430px) {
       html.camera-view .cv-chips {
-        bottom: calc(var(--cv-safe-bottom) + 65px);
+        bottom: calc(var(--cv-safe-bottom) + 69px);
       }
 
       html.camera-view .cv-stats {
@@ -1001,11 +1001,11 @@ std::string_view webControlPageHtml()
       }
 
       html.camera-view .time-card {
-        height: 44px;
+        height: 36px;
       }
 
       html.camera-view .timecode-value {
-        font-size: 22px;
+        font-size: 17px;
       }
     }
 
