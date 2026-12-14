@@ -21314,10 +21314,8 @@ std::string_view webControlPageHtml()
       const parts = [];
       if (remote.battery_percent >= 0)
         parts.push(remote.battery_percent + " %");
-      if (remote.charging)
-        parts.push("charging");
-      else if (remote.usb)
-        parts.push("on USB power");
+      if (remote.charging || remote.usb)
+        parts.push((remote.charging ? "charging" : "on USB power") + (remote.minutes_left >= 0 ? ", about " + remote.minutes_left + " min on battery" : ""));
       else if (remote.minutes_left >= 0)
         parts.push("about " + remote.minutes_left + " min left");
       parts.push((remote.connected ? "seen " : "last seen ") + m5Ago(remote.last_seen_s));
@@ -21771,12 +21769,14 @@ std::string_view webControlPageHtml()
         let detail = "";
         if (!remote.connected) {
           detail = remote.last_seen_s === null || remote.last_seen_s === undefined ? "Waiting for it to report" : "Last seen " + m5Ago(remote.last_seen_s);
+        } else if (remote.minutes_left >= 0) {
+          // On battery: time left; on USB: the time a charge of this level lasts on battery (approximate).
+          value = remote.minutes_left >= 60 ? Math.floor(remote.minutes_left / 60) + "h " + (remote.minutes_left % 60) + "m" : remote.minutes_left + " min";
+          detail = remote.charging || remote.usb ? (remote.charging ? "Charging" : "On USB power") + ", about " + remote.minutes_left + " min on battery"
+            : "About " + remote.minutes_left + " min left";
         } else if (remote.charging || remote.usb) {
           value = percent !== null ? percent + "%" : "--";
           detail = remote.charging ? "Charging" : "On USB power";
-        } else if (remote.minutes_left >= 0) {
-          value = remote.minutes_left >= 60 ? Math.floor(remote.minutes_left / 60) + "h " + (remote.minutes_left % 60) + "m" : remote.minutes_left + " min";
-          detail = "About " + remote.minutes_left + " min left";
         } else {
           value = percent !== null ? percent + "%" : "--";
           detail = "Estimating time left";
