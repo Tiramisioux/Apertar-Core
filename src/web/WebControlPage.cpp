@@ -19621,8 +19621,21 @@ std::string_view webControlPageHtml()
     function controlsTurnPairs() {
       const actions = ((controlsState.catalog && controlsState.catalog.actions) || []).filter((action) => action.rotation && action.stepping);
       const ids = new Set(actions.map((action) => action.id));
+      // The lens steps say what goes up: "Iris closes one step (higher f-number)" pairs as "Iris f-number".
+      const familyLabels = { lens_iris: "Iris f-number", lens_focus: "Focus distance" };
       return actions.filter((action) => /_up$/.test(action.id) && ids.has(action.id.replace(/_up$/, "_down")))
-        .map((action) => ({ up: action.id, down: action.id.replace(/_up$/, "_down"), label: action.label.replace(/ up$/i, "").replace(/ [+-].*$/, "") }));
+        .map((action) => ({ up: action.id, down: action.id.replace(/_up$/, "_down"),
+          label: familyLabels[action.id.replace(/_up$/, "")] || action.label.replace(/ up$/i, "").replace(/ [+-].*$/, "") }));
+    }
+    // A turn value in words: "Nothing", an action's label, or a group's labels joined with +.
+    function controlsValueText(value) {
+      const catalog = (controlsState.catalog && controlsState.catalog.actions) || [];
+      if (!value || value === "none")
+        return "Nothing";
+      return String(value).split(",").map((token) => {
+        const found = catalog.find((action) => action.id === token.trim());
+        return found ? found.label : token.trim();
+      }).join(" + ");
     }
     const controlsSeparateTurns = new Set();
 
@@ -19828,8 +19841,9 @@ std::string_view webControlPageHtml()
           removed ? controlsSaveFirst : controlsTryWhy(row, line.key, edit ? (edit.value === "none" && line.raw === "" ? "" : edit.value) : line.raw));
         lines.appendChild(buildControlsLine(controlsLineLabel(row, line), select, remove, false, tryButton));
       };
-      // T41 Turn adjusts: a knob whose two turns step one setting up and down shows one line, the pair. The same for
-      // its turns while the push is held (encoderN_held_cw, _held_ccw): "Turn while held adjusts".
+      // T41 Turn adjusts: a knob's two turns show as one line, the pair, also when they are no pair yet (one direction
+      // set, or two unrelated actions: the picker then names them, "Each direction: …"). "Separate actions…" opens the
+      // two lines. The same for its turns while the push is held (encoderN_held_cw, _held_ccw): "Turn while held adjusts".
       const turnSpecs = [
         { cw: /\d_cw$/, ccw: /\d_ccw$/, id: rowId, label: "Turn adjusts", what: "turning " + row.title },
         { cw: /_held_cw$/, ccw: /_held_ccw$/, id: rowId + "|held", label: "Turn while held adjusts",
@@ -19848,23 +19862,26 @@ std::string_view webControlPageHtml()
         const ccw = valueOf(ccwLine);
         const pairs = controlsTurnPairs();
         const match = pairs.find((pair) => (cw === pair.up && ccw === pair.down) || (cw === pair.down && ccw === pair.up));
-        if (controlsSeparateTurns.has(spec.id) || !(match || (cw === "none" && ccw === "none"))) {
+        if (controlsSeparateTurns.has(spec.id)) {
           appendFixedLine(cwLine);
           appendFixedLine(ccwLine);
           return;
         }
+        const custom = !match && !(cw === "none" && ccw === "none");
         changed = changed || controlsState.edits.has(section + "|" + cwLine.key) || controlsState.edits.has(section + "|" + ccwLine.key);
         const turn = document.createElement("select");
         turn.className = "settings-select controls-turn";
         turn.setAttribute("aria-label", "What " + spec.what + " adjusts");
         const add = (value, text) => { const option = document.createElement("option"); option.value = value; option.textContent = text; turn.appendChild(option); };
+        if (custom)
+          add("__current__", "Each direction: \u25B6 " + controlsValueText(cw) + ", \u25C0 " + controlsValueText(ccw));
         add("none", "Nothing");
         pairs.forEach((pair) => {
           add(pair.up + "|" + pair.down, pair.label + " (clockwise up)");
           add(pair.down + "|" + pair.up, pair.label + " (clockwise down)");
         });
         add("__separate__", "Separate actions for each direction…");
-        turn.value = cw === "none" && ccw === "none" ? "none" : cw + "|" + ccw;
+        turn.value = custom ? "__current__" : cw === "none" && ccw === "none" ? "none" : cw + "|" + ccw;
         turn.disabled = removed || controlsState.saving;
         turn.addEventListener("change", () => {
           if (turn.value === "__separate__") {
@@ -19872,6 +19889,8 @@ std::string_view webControlPageHtml()
             renderControls();
             return;
           }
+          if (turn.value === "__current__")
+            return;
           const [up, down] = turn.value === "none" ? ["none", "none"] : turn.value.split("|");
           [[cwLine, up], [ccwLine, down]].forEach(([line, value]) => {
             if (value === (line.raw === "" ? "none" : line.raw))
