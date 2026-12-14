@@ -187,6 +187,8 @@ std::string settingsEvent(const CaptureSettings &settings)
         << ",\"ladder_count\":" << settings.ladderCount
         << ",\"ladder_text\":\"" << escapeJson(settings.ladderText) << "\""
         << ",\"ladder_tops\":" << ladderTopsJson(settings.ladderTops)
+        << ",\"resolution_options\":" << resolutionOptionsJson(settings.resolutionOptions)
+        << ",\"raw_bit_depth_options\":" << bitDepthListJson(settings.rawBitDepthOptions)
         << ",\"limit_fps\":" << settings.limitFps
         << ",\"limit_short_fps\":" << settings.limitShortFps
         << ",\"limit_basis\":\"" << escapeJson(settings.limitBasis) << "\""
@@ -3811,10 +3813,11 @@ CaptureSettings sanitizeSettingsForSensor(CaptureSettings settings, SensorFamily
         if (processedVideo)
             settings.rawBitDepth = 12u;
         settings.resolution = normalizedImx283ResolutionForBitDepth(settings.resolution, settings.rawBitDepth);
-        // ProRes records the ISP's RGB48 output at the active size: 2736x1824 or one of its crops.
-        const imx283::Mode *mode = imx283::find(12u, settings.resolution.width, settings.resolution.height);
-        if (processedVideo && (!mode || mode->binning != 2))
-            settings.resolution = Resolution{ 2736, 1824 };
+        // ProRes records the ISP's RGB48 output at the active size: 2736x1824 or one of its crops, the frame kept.
+        if (processedVideo) {
+            const imx283::Size size = imx283::normalise({ settings.resolution.width, settings.resolution.height }, 12u, 2u);
+            settings.resolution = Resolution{ size.width, size.height };
+        }
     }
 
     const double maxFps = modeMaximumFps(settings, sensorFamily);
@@ -12350,6 +12353,56 @@ bool CameraController::ladderReapplyLocked()
     return false;
 }
 
+// The resolution picker (get_state resolution_options) for the running sensor, format and bit depth, so the UIs build
+// it from Core: the IMX283's bases from Imx283Modes.hpp (5.4K, 2.7K, 1.8K at 12-bit; 5.4K, 4K at 10-bit; ProRes and
+// H.264 the 2x2 readout, as the sanitiser). With Activated sensor modes of this sensor among them, those and the running
+// size; with none, every mode. Other sensors: empty, the UIs keep their own lists.
+void CameraController::fillResolutionOptionsLocked(CaptureSettings &out) const
+{
+    out.resolutionOptions.clear();
+    out.resolutionOptionsActivated = false;
+    out.rawBitDepthOptions.clear();
+    const SensorFamily family = (!simulateCamera_ && session_) ? session_->sensorFamily() : SensorFamily::Unknown;
+    if (family != SensorFamily::Imx283)
+        return;
+    const bool processedVideo = !out.photoModeEnabled && isProcessedVideoFormat(out.recordingFormat);
+    const uint32_t bits = processedVideo ? 12u : (out.rawBitDepth == 10u ? 10u : 12u);
+    const uint32_t binning = processedVideo ? 2u : 0u;
+    std::vector<ladder::Rung> native;
+    if (!modeLadder_.rungs.empty())
+        native = ladder::nativeRungs(modeLadder_, ladderStatesLocked(modeLadder_, settings_));
+    const auto activated = [&](const imx283::Mode &mode) {
+        return std::any_of(native.begin(), native.end(), [&](const ladder::Rung &rung) {
+            return !rung.clearHdr && rung.bits == mode.bits && rung.width == mode.width && rung.height == mode.height;
+        });
+    };
+    // The Sensor Bit Depth choices in a raw format: the depths with an activated mode (none activated: the UIs' rules).
+    if (!processedVideo)
+        for (const uint32_t depth : { 12u, 10u })
+            if (!imx283::choices(depth, 0u, activated).empty())
+                out.rawBitDepthOptions.push_back(depth);
+    std::vector<imx283::Choice> choices = imx283::choices(bits, binning, activated);
+    out.resolutionOptionsActivated = !choices.empty();
+    if (out.resolutionOptionsActivated)
+        choices = imx283::choices(bits, binning, [&](const imx283::Mode &mode) {
+            return activated(mode) || (mode.width == out.resolution.width && mode.height == out.resolution.height);
+        });
+    else
+        choices = imx283::choices(bits, binning, [](const imx283::Mode &) { return true; });
+    for (const imx283::Choice &choice : choices) {
+        ResolutionChoice entry;
+        entry.label = choice.base->label;
+        const bool full = std::any_of(choice.sizes.begin(), choice.sizes.end(), [&](const imx283::Size &size) {
+            return size.width == choice.base->width && size.height == choice.base->height;
+        });
+        entry.value = full ? Resolution{choice.base->width, choice.base->height}
+                           : Resolution{choice.sizes.front().width, choice.sizes.front().height};
+        for (const imx283::Size &size : choice.sizes)
+            entry.sizes.emplace_back(Resolution{size.width, size.height}, imx283::ratioLabel(size.width, size.height));
+        out.resolutionOptions.push_back(std::move(entry));
+    }
+}
+
 // The derived state fields (never persisted): the thresholds in the table's order as ladder_tops; fps_max is the
 // highest sensor ceiling of the usable steps, fps_take_max the running mode's own ceiling (the thresholds only choose
 // the mode, they are not caps). fpsMax must already hold the mode's own ceiling.
@@ -12361,6 +12414,7 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
     out.ladderOverride = ladderOverride_ && modeLadder_.enabled;
     out.ladderTops.clear();
     out.ladderText.clear();
+    fillResolutionOptionsLocked(out);
     const bool covered = !out.photoModeEnabled;   // every video format: ProRes and H.264 steps are steps too
     std::vector<ladder::Candidate> candidates;
     if (covered)

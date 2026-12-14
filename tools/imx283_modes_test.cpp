@@ -129,9 +129,13 @@ int main()
     auto is = [](Size s, uint32_t w, uint32_t h) { return s.width == w && s.height == h; };
     check(is(normalise({3840, 2160}, 12), 2736, 1540), "12-bit: 3840x2160 -> 2736x1540");
     check(is(normalise({1920, 1080}, 12), 2736, 1540), "12-bit: 1920x1080 -> 2736x1540");
-    check(is(normalise({1920, 1080}, 10), 3840, 2160), "10-bit: 1920x1080 -> 3840x2160");
+    check(is(normalise({1920, 1080}, 10), 5472, 3076), "10-bit: 1920x1080 -> 5472x3076, 16:9 at full width");
     check(is(normalise({3840, 2160}, 10), 3840, 2160), "10-bit: 3840x2160 stays");
-    check(is(normalise({2736, 1540}, 10), 3840, 2160), "10-bit: 2736x1540 (12-bit only) -> 3840x2160, the nearest");
+    check(is(normalise({2736, 1540}, 10), 5472, 3076), "10-bit: 2736x1540 (12-bit only) -> 5472x3076, the frame kept");
+    check(is(normalise({1824, 1216}, 10), 5472, 3648), "10-bit: 1824x1216 -> 5472x3648 (3:2)");
+    check(is(normalise({5472, 3076}, 12), 5472, 3080), "12-bit: 5472x3076 -> 5472x3080 (16:9, nearest size)");
+    check(is(normalise({5472, 3080}, 12, 2), 2736, 1540) && is(normalise({5472, 3648}, 12, 2), 2736, 1824),
+          "2x2 only (ProRes): the frame kept");
     check(is(normalise({5472, 3648}, 10), 5472, 3648) && is(normalise({5472, 3648}, 12), 5472, 3648),
           "5472x3648 stays at both depths");
 

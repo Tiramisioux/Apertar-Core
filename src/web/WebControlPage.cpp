@@ -6126,6 +6126,7 @@ std::string_view webControlPageHtml()
                 </div>
               </div>
               <div class="pill-grid ladder-aspects" id="settingsSensorModeAspectFilters" role="group" aria-label="Aspect ratio"></div>
+              <div class="pill-grid ladder-aspects" id="settingsSensorModeBitFilters" role="group" aria-label="Bit depth"></div>
               <div class="ladder-groups" id="settingsSensorModeGroups"></div>
             </div>
 
@@ -10092,10 +10093,12 @@ std::string_view webControlPageHtml()
       // Core keeps it, in a take too: the filter changes only this list.
       const aspectOptions = [{ value: "all", label: "All", enabled: true }]
         .concat(aspects.map((aspect) => ({ value: aspect.text, label: aspect.text, enabled: true })));
+      // The bit depth labels share the saved list ("12-bit"); each row's All clears its own labels.
+      const isBitLabel = (text) => /^[0-9]+-bit$/.test(text);
       buildOptionButtons("settingsSensorModeAspectFilters", aspectOptions,
         shownAspects.length === 0 ? "all" : "", (value) => {
           if (value === "all")
-            setLadderAspects([]);
+            setLadderAspects(state.ladderAspects.filter(isBitLabel));
           else if (state.ladderAspects.includes(value))
             setLadderAspects(state.ladderAspects.filter((text) => text !== value));
           else
@@ -10105,12 +10108,36 @@ std::string_view webControlPageHtml()
       Array.from(filters.children).forEach((button, index) =>
         button.classList.toggle("active", index === 0 ? shownAspects.length === 0
           : shownAspects.includes(aspectOptions[index].value)));
+      // Filter on sensor bit depth: All, then the depths the probe offers, highest first.
+      const bitsOffered = [];
+      pool.forEach((entry) => {
+        const text = entry.bits + "-bit";
+        if (!bitsOffered.includes(text))
+          bitsOffered.push(text);
+      });
+      bitsOffered.sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+      const shownBits = state.ladderAspects.filter((text) => bitsOffered.includes(text));
+      const bitFilters = document.getElementById("settingsSensorModeBitFilters");
+      bitFilters.classList.toggle("hidden", bitsOffered.length < 2);
+      const bitOptions = [{ value: "all", label: "All", enabled: true }]
+        .concat(bitsOffered.map((text) => ({ value: text, label: text, enabled: true })));
+      buildOptionButtons("settingsSensorModeBitFilters", bitOptions, shownBits.length === 0 ? "all" : "", (value) => {
+        if (value === "all")
+          setLadderAspects(state.ladderAspects.filter((text) => !isBitLabel(text)));
+        else if (state.ladderAspects.includes(value))
+          setLadderAspects(state.ladderAspects.filter((text) => text !== value));
+        else
+          setLadderAspects(state.ladderAspects.concat([value]));
+      });
+      Array.from(bitFilters.children).forEach((button, index) =>
+        button.classList.toggle("active", index === 0 ? shownBits.length === 0 : shownBits.includes(bitOptions[index].value)));
 
       const groups = document.getElementById("settingsSensorModeGroups");
       groups.innerHTML = "";
       (imx585Selected(shown) ? imx585LadderGroups : (sensorNameLower(shown).indexOf("imx283") !== -1 ? imx283LadderGroups : ladderGroups)).forEach(([groupKey, title]) => {
         const entries = pool.filter((entry) => ladderModeGroup(entry) === groupKey
-          && (shownAspects.length === 0 || shownAspects.includes(ladderAspectText(entry))))
+          && (shownAspects.length === 0 || shownAspects.includes(ladderAspectText(entry)))
+          && (shownBits.length === 0 || shownBits.includes(entry.bits + "-bit")))
           .sort(ladderQualityCompare);
         if (entries.length === 0)
           return;
@@ -10673,8 +10700,32 @@ std::string_view webControlPageHtml()
         && String((snapshot && snapshot.recording_format) || "").toLowerCase() === "prores";
     }
 
+    // Core's resolution_options (the activated modes, or every mode while none is activated) when it sends them; the
+    // table here keeps each size's fps floor. An older Core sends none: the table's bases.
     function imx283BasesForSnapshot(snapshot) {
-      return imx283ProresVideo(snapshot) ? [imx283Bases[12][1]] : imx283Bases[imx283BitDepth(snapshot)];
+      const table = imx283ProresVideo(snapshot) ? [imx283Bases[12][1]] : imx283Bases[imx283BitDepth(snapshot)];
+      const offered = snapshot && Array.isArray(snapshot.resolution_options) ? snapshot.resolution_options : [];
+      if (!offered.length)
+        return table;
+      const floorOf = (size) => {
+        for (const base of imx283Bases[imx283BitDepth(snapshot)])
+          for (const group of base.groups)
+            if (group[1].split(" ").indexOf(size) !== -1)
+              return group[0];
+        return 60.0;
+      };
+      return offered.map((base) => {
+        const groups = [];
+        (base.sizes || []).forEach((size) => {
+          const floor = floorOf(size.value);
+          const group = groups.find((item) => item[0] === floor);
+          if (group)
+            group[1] += " " + size.value;
+          else
+            groups.push([floor, size.value]);
+        });
+        return { value: base.value, label: base.label, groups };
+      });
     }
 
     function imx283Sizes(base) {
@@ -10726,30 +10777,42 @@ std::string_view webControlPageHtml()
       return 60.0;
     }
 
-    // Core's apertar::imx283::normalise: a size that is a mode at the depth stays; the generic full HD / UHD
-    // aliases become 2736x1540 at 12-bit and 3840x2160 at 10-bit; any other size takes the nearest mode of the
-    // depth (squared distance, the first row of the table on a tie). ProRes video normalises at 12-bit and keeps a
-    // 2.7K 2x2 size; any other size becomes 2736x1824.
+    // Core's apertar::imx283::normalise: a size that is a mode at the depth stays; the generic full HD / UHD aliases
+    // become 2736x1540 at 12-bit; any other size keeps its frame: the mode with the nearest ratio, then the nearest size
+    // (the first row of the table on a tie), the 10-bit 3840x2160 window only when asked for. ProRes video keeps to the
+    // 2.7K 2x2 readout the same way.
     function imx283NormalizedResolution(snapshot, value) {
-      if (imx283ProresVideo(snapshot)) {
-        const normalized = imx283NormalizedResolution({ ...snapshot, recording_format: "cdng", raw_bit_depth: 12 }, value);
-        return imx283Sizes(imx283Bases[12][1]).indexOf(normalized) !== -1 ? normalized : "2736x1824";
-      }
-      const sizes = imx283ModeOrder[imx283BitDepth(snapshot)];
+      const prores = imx283ProresVideo(snapshot);
+      const bits = imx283BitDepth(snapshot);
+      const sizes = prores ? imx283Sizes(imx283Bases[12][1]) : imx283ModeOrder[bits];
       if (sizes.indexOf(value) !== -1)
         return value;
-      if (value === "1920x1080" || value === "1928x1090" || value === "3840x2160" || value === "3856x2180")
-        return imx283BitDepth(snapshot) === 10 ? "3840x2160" : "2736x1540";
+      if (bits === 12 && (value === "1920x1080" || value === "1928x1090" || value === "3840x2160" || value === "3856x2180"))
+        return "2736x1540";
+      const ratioIndex = (width, height) => {
+        const ratio = height ? width / height : 0;
+        let best = 0;
+        imx283RatioValues.forEach((item, index) => {
+          if (Math.abs(item - ratio) < Math.abs(imx283RatioValues[best] - ratio))
+            best = index;
+        });
+        return best;
+      };
       const parts = String(value || "").split("x");
       const width = Number(parts[0]) || 0;
       const height = Number(parts[1]) || 0;
-      let best = sizes[0];
+      const wanted = ratioIndex(width, height);
+      const order = imx283ModeOrder[bits].filter((size) => sizes.indexOf(size) !== -1 && size !== "3840x2160");
+      let best = order[0];
+      let bestRatio = Infinity;
       let bestDistance = Infinity;
-      sizes.forEach(size => {
-        const mode = size.split("x");
-        const distance = (Number(mode[0]) - width) ** 2 + (Number(mode[1]) - height) ** 2;
-        if (distance < bestDistance) {
+      order.forEach((size) => {
+        const mode = size.split("x").map(Number);
+        const ratio = Math.abs(ratioIndex(mode[0], mode[1]) - wanted);
+        const distance = (mode[0] - width) ** 2 + (mode[1] - height) ** 2;
+        if (ratio < bestRatio || (ratio === bestRatio && distance < bestDistance)) {
           best = size;
+          bestRatio = ratio;
           bestDistance = distance;
         }
       });
@@ -11562,6 +11625,10 @@ std::string_view webControlPageHtml()
     function rawBitDepthOptionEnabled(snapshot, value, fixedForH264) {
       if (fixedForH264)
         return false;
+      // Core's raw_bit_depth_options: the depths with activated sensor modes, when it sends them.
+      const offered = snapshot && Array.isArray(snapshot.raw_bit_depth_options) ? snapshot.raw_bit_depth_options : [];
+      if (offered.length)
+        return offered.map(Number).includes(Number(String(value).replace("-bit", "")));
       const clearHdr = !!(snapshot && snapshot.clear_hdr);
       if (value === "16-bit")
         return clearHdr;
@@ -18054,11 +18121,26 @@ std::string_view webControlPageHtml()
           : "Stores the sensor's " + dngSensorBits + "-bit values as they are."));
       // What Log saves, by the sensor depth in use (Clear HDR 16-bit steps down to 12, other modes one step: 12 to 10).
       const logStepDown = { 16: 12, 12: 10, 10: 8 }[dngSensorBits] || 0;
-      setText("settingsCdngLogEffect", snapshot.clear_hdr === true && dngSensorBits === 16
+      const logSaving = snapshot.clear_hdr === true && dngSensorBits === 16
         ? "Log: files a quarter smaller (12 of 16 bits); 2 to 3 fps lower in 4K, the same fps in HD."
         : (snapshot.clear_hdr === true || logStepDown === 0
           ? ""
-          : "Log: smaller files, " + logStepDown + " bits per pixel instead of " + dngSensorBits + "."));
+          : "Log: smaller files, " + logStepDown + " bits per pixel instead of " + dngSensorBits + ".");
+      // A size estimate for the current mode: width x height x stored bits per frame, times the fps, per minute
+      // (GB = 10^9 bytes). Lossless JPEG shrinks it by picture content, so it is given as the size before it.
+      const logSizeText = (() => {
+        const match = /^(\d+)x(\d+)$/.exec(String(snapshot.resolution || ""));
+        const fps = Number(shownFps(snapshot)) || 0;
+        if (!logSaving || !match || fps <= 0 || logStepDown === 0)
+          return "";
+        const compression = String(snapshot.cdng_compression || "none");
+        const ratio = compression === "lossy_3to1" ? 3 : compression === "lossy_5to1" ? 5 : 1;
+        const gb = (bits) => (Number(match[1]) * Number(match[2]) * bits / 8 * fps * 60 / 1e9 / ratio).toFixed(1);
+        return snapshot.resolution + " at " + Number(fps.toFixed(3)) + " fps" +
+          (compression === "lossless_jpeg" ? ", before Lossless JPEG" : ratio > 1 ? " with Lossy " + ratio + ":1" : "") + ": " +
+          (ratio > 1 ? "about " : "") + gb(logStepDown) + " GB per minute with Log, " + gb(dngSensorBits) + " with Linear.";
+      })();
+      setText("settingsCdngLogEffect", logSaving + (logSizeText ? " " + logSizeText : ""));
       const bufferSetting = snapshot.buffer_setting === "ram" ? "ram" : (snapshot.buffer_setting === "frames" ? "frames" : "");
       document.getElementById("settingsBufferModeField").classList.toggle("hidden",
         !bufferSetting || (recordFormatText !== "CinemaDNG" && recordFormatText !== "MLV"));

@@ -7,6 +7,7 @@
 #include <string>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 #include "ProresColorProfile.hpp"
 
@@ -118,6 +119,38 @@ struct Resolution {
     }
 };
 
+// One base of the resolution picker (get_state resolution_options): a sensor readout and the sizes it offers.
+struct ResolutionChoice {
+    std::string label;      // "2.7K"
+    Resolution value{};     // what a pick of the base applies: its full picture, or its first size when that one is left out
+    std::vector<std::pair<Resolution, std::string>> sizes;   // the sizes and their frame ratios ("16:9"), by ratio
+};
+
+// [{"label":"2.7K","value":"2736x1824","sizes":[{"value":"2736x1540","ratio":"16:9"}]}]; labels are ASCII from Core.
+inline std::string resolutionOptionsJson(const std::vector<ResolutionChoice> &choices)
+{
+    std::string out = "[";
+    for (size_t i = 0; i < choices.size(); ++i) {
+        const ResolutionChoice &choice = choices[i];
+        out += std::string(i ? "," : "") + "{\"label\":\"" + choice.label + "\",\"value\":\"" + choice.value.toString() +
+               "\",\"sizes\":[";
+        for (size_t k = 0; k < choice.sizes.size(); ++k)
+            out += std::string(k ? "," : "") + "{\"value\":\"" + choice.sizes[k].first.toString() + "\",\"ratio\":\"" +
+                   choice.sizes[k].second + "\"}";
+        out += "]}";
+    }
+    return out + "]";
+}
+
+// [12,10]
+inline std::string bitDepthListJson(const std::vector<uint32_t> &depths)
+{
+    std::string out = "[";
+    for (size_t i = 0; i < depths.size(); ++i)
+        out += std::string(i ? "," : "") + std::to_string(depths[i]);
+    return out + "]";
+}
+
 struct WhiteBalanceMeasurement {
     uint32_t kelvin = 0;
     float red = 0.0f;
@@ -196,6 +229,9 @@ struct CaptureSettings {
     std::string limitWhy;          // Runtime: one sentence for the limit line under the FPS picker.
     bool splitEffective = false;   // Runtime: the next take is split into part folders, at this fps and format and on this storage.
     std::string ladderText;        // Runtime (T34): the running line, e.g. "Resolution 1 · 3840×2160 · ClearHDR16 · ≤25 · Uncompressed".
+    std::vector<ResolutionChoice> resolutionOptions;  // Runtime: the resolution picker for the running sensor, format and bit depth; empty = the UIs' own lists.
+    bool resolutionOptionsActivated = false;          // Runtime: resolutionOptions holds the activated modes (Activated sensor modes) and the running size.
+    std::vector<uint32_t> rawBitDepthOptions;         // Runtime: the sensor bit depths with activated modes; empty = the UIs' own rules.
     RecordingFormat recordingFormat = RecordingFormat::Cdng;
     CdngCompression cdngCompression = CdngCompression::Uncompressed;
     CdngLog cdngLog = CdngLog::Off;

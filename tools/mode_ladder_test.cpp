@@ -124,6 +124,9 @@ int main()
         check(parseAspects("16:9,2.39:1", out, error) && out == std::vector<std::string>{ "16:9", "2.39:1" }, "parseAspects: two ratios");
         error.clear();
         check(!parseAspects("16:9,x", out, error) && out.empty() && contains(error, "\"x\""), "parseAspects: a bad label is refused and named");
+        check(parseAspects("16:9,12-bit,10-bit", out, error) && out == std::vector<std::string>{ "16:9", "12-bit", "10-bit" },
+              "parseAspects: bit depth labels next to ratios");
+        check(!parseAspects("14-bit", out, error) && out.empty(), "parseAspects: an unknown bit depth is refused");
         check(aspectsText({ "16:9", "2.39:1" }) == "16:9,2.39:1" && aspectsText({}).empty(), "aspectsText: joined by commas, All empty");
     }
 

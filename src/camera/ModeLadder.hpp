@@ -245,9 +245,9 @@ inline std::string modesText(const std::vector<Rung> &rungs)
     return text;
 }
 
-// The aspect filter's text: the card's ratio labels joined by "," ("16:9,2.39:1"), "" = All. At most
-// kMaxAspects labels of 1 to kMaxAspectLength characters from 0-9 . : (a repeat is dropped); anything else
-// is refused, so a hand edit or a damaged line can only mean All.
+// The aspect filter's text: the card's ratio labels and bit depth labels joined by "," ("16:9,2.39:1,12-bit"), "" =
+// All. At most kMaxAspects labels: a ratio of 1 to kMaxAspectLength characters from 0-9 . :, or 8-bit, 10-bit, 12-bit,
+// 16-bit (a repeat is dropped); anything else is refused, so a hand edit or a damaged line can only mean All.
 inline constexpr size_t kMaxAspects = 32;
 inline constexpr size_t kMaxAspectLength = 16;
 
@@ -261,8 +261,9 @@ inline bool parseAspects(const std::string &text, std::vector<std::string> &out,
     std::stringstream list(text);
     std::string item;
     while (std::getline(list, item, ',')) {
-        if (item.empty() || item.size() > kMaxAspectLength || item.find_first_not_of("0123456789.:") != std::string::npos) {
-            error = "\"" + item + "\": an aspect ratio is written as the card shows it, such as 16:9 or 2.39:1.";
+        const bool bitDepth = item == "8-bit" || item == "10-bit" || item == "12-bit" || item == "16-bit";
+        if (!bitDepth && (item.empty() || item.size() > kMaxAspectLength || item.find_first_not_of("0123456789.:") != std::string::npos)) {
+            error = "\"" + item + "\": a filter label is written as the card shows it, such as 16:9, 2.39:1 or 12-bit.";
             out.clear();
             return false;
         }

@@ -12,9 +12,11 @@
 // (the ISP pixel-rate clamp), Core uses the lower of the two.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace apertar::imx283 {
 
@@ -109,38 +111,132 @@ inline constexpr bool isGenericAlias(uint32_t width, uint32_t height)
            (width == 3840 && height == 2160) || (width == 3856 && height == 2180);
 }
 
-// The active size Core uses for a request at a bit depth (10 or 12; anything else counts as 12).
-// A size that is a mode at that depth stays. The generic full HD / UHD aliases become 2736x1540 at
-// 12-bit (the 16:9 mode there) and 3840x2160 at 10-bit. Any other size takes the nearest mode of the
-// depth (squared distance, the first in the table on a tie). Idempotent.
-inline Size normalise(Size requested, uint32_t bits)
-{
-    bits = bits == 10 ? 10 : 12;
-    if (find(bits, requested.width, requested.height))
-        return requested;
-    if (isGenericAlias(requested.width, requested.height))
-        return bits == 10 ? Size{3840, 2160} : Size{2736, 1540};
-    const Mode *best = nullptr;
-    uint64_t bestDistance = 0;
-    for (const Mode &mode : kModes) {
-        if (mode.bits != bits)
-            continue;
-        const int64_t dw = static_cast<int64_t>(mode.width) - static_cast<int64_t>(requested.width);
-        const int64_t dh = static_cast<int64_t>(mode.height) - static_cast<int64_t>(requested.height);
-        const uint64_t distance = static_cast<uint64_t>(dw * dw + dh * dh);
-        if (!best || distance < bestDistance) {
-            best = &mode;
-            bestDistance = distance;
-        }
-    }
-    return Size{best->width, best->height};
-}
-
 // The driver's fps floor for an active size at a bit depth; 0 when it is no mode.
 inline double floorFps(uint32_t bits, uint32_t width, uint32_t height)
 {
     const Mode *mode = find(bits == 10 ? 10 : 12, width, height);
     return mode ? mode->floorFps : 0.0;
+}
+
+// The resolution picker's bases: one per readout, the full picture of a bit depth and binning, plus the 10-bit
+// 3840x2160 window (MODE_1C, narrower and shorter than the full sensor, so no crop of it). Labelled by width.
+struct Base {
+    uint32_t bits;
+    uint32_t binning;
+    uint32_t width;
+    uint32_t height;
+    const char *label;
+};
+
+inline constexpr std::array<Base, 5> kBases{{
+    {12, 1, 5472, 3648, "5.4K"}, {12, 2, 2736, 1824, "2.7K"}, {12, 3, 1824, 1216, "1.8K"},
+    {10, 1, 5472, 3648, "5.4K"}, {10, 1, 3840, 2160, "4K"},
+}};
+
+// The base a mode belongs to: the window's own base, else the first base of its bit depth and binning.
+inline const Base *baseOf(const Mode &mode)
+{
+    for (const Base &base : kBases)
+        if (base.bits == mode.bits && base.width == mode.width && base.height == mode.height)
+            return &base;
+    for (const Base &base : kBases)
+        if (base.bits == mode.bits && base.binning == mode.binning)
+            return &base;
+    return nullptr;
+}
+
+// The frame ratio of a size: the nearest of the picker's labels (every mode is within 0.3 % of one).
+inline constexpr std::array<const char *, 14> kRatioLabels{{"1:1", "4:3", "1.37:1", "3:2", "16:9", "1.85:1", "1.90:1",
+                                                            "2.00:1", "2.20:1", "2.22:1", "2.35:1", "2.39:1", "2.50:1", "2.55:1"}};
+inline constexpr std::array<double, 14> kRatioValues{{1.0, 4.0 / 3.0, 1.375, 1.5, 16.0 / 9.0, 1.85, 1.9,
+                                                     2.0, 2.2, 2.2222, 2.35, 2.39, 2.5, 2.55}};
+
+inline size_t ratioIndex(uint32_t width, uint32_t height)
+{
+    const double ratio = height ? double(width) / double(height) : 0.0;
+    size_t best = 0;
+    for (size_t i = 1; i < kRatioValues.size(); ++i) {
+        const double d = kRatioValues[i] - ratio;
+        const double b = kRatioValues[best] - ratio;
+        if (d * d < b * b)
+            best = i;
+    }
+    return best;
+}
+
+inline const char *ratioLabel(uint32_t width, uint32_t height)
+{
+    return kRatioLabels[ratioIndex(width, height)];
+}
+
+// The 10-bit 3840x2160 window (MODE_1C): a 1:1 readout narrower and shorter than the sensor, in its middle.
+inline constexpr bool isWindow(const Mode &mode)
+{
+    return mode.binning == 1 && mode.width < 5472 && mode.height < 3648;
+}
+
+// The active size Core uses for a request at a bit depth (10 or 12; anything else counts as 12), binning 0 = any
+// readout. A size that is a mode there stays. The generic full HD / UHD aliases become 2736x1540 at 12-bit (the
+// 16:9 mode of the 2x2 readout). Any other size keeps its frame: the mode with the nearest ratio, then the nearest
+// size (squared distance, the first in the table on a tie); the window only when asked for. So a change of bit depth
+// keeps the picture: 2736x1540 at 10-bit is 5472x3076. Idempotent.
+inline Size normalise(Size requested, uint32_t bits, uint32_t binning = 0)
+{
+    bits = bits == 10 ? 10 : 12;
+    const Mode *exact = find(bits, requested.width, requested.height);
+    if (exact && (!binning || exact->binning == binning))
+        return requested;
+    if (bits == 12 && isGenericAlias(requested.width, requested.height))
+        return Size{2736, 1540};
+    const size_t wanted = ratioIndex(requested.width, requested.height);
+    const Mode *best = nullptr;
+    size_t bestRatio = 0;
+    uint64_t bestDistance = 0;
+    for (const Mode &mode : kModes) {
+        if (mode.bits != bits || isWindow(mode) || (binning && mode.binning != binning))
+            continue;
+        const size_t index = ratioIndex(mode.width, mode.height);
+        const size_t ratio = index > wanted ? index - wanted : wanted - index;
+        const int64_t dw = static_cast<int64_t>(mode.width) - static_cast<int64_t>(requested.width);
+        const int64_t dh = static_cast<int64_t>(mode.height) - static_cast<int64_t>(requested.height);
+        const uint64_t distance = static_cast<uint64_t>(dw * dw + dh * dh);
+        if (!best || ratio < bestRatio || (ratio == bestRatio && distance < bestDistance)) {
+            best = &mode;
+            bestRatio = ratio;
+            bestDistance = distance;
+        }
+    }
+    return best ? Size{best->width, best->height} : requested;
+}
+
+// One base of the picker and the sizes it offers, by ratio (1:1 first).
+struct Choice {
+    const Base *base = nullptr;
+    std::vector<Size> sizes;
+};
+
+// The picker's bases at a bit depth (10, else 12), binning 0 = every readout, with the modes keep(mode) lets through.
+// Bases in kBases order; a base with no size left is skipped.
+template <typename Keep>
+inline std::vector<Choice> choices(uint32_t bits, uint32_t binning, Keep keep)
+{
+    bits = bits == 10 ? 10 : 12;
+    std::vector<Choice> out;
+    for (const Base &base : kBases) {
+        if (base.bits != bits || (binning && base.binning != binning))
+            continue;
+        Choice choice;
+        choice.base = &base;
+        for (const Mode &mode : kModes)
+            if (mode.bits == bits && baseOf(mode) == &base && keep(mode))
+                choice.sizes.push_back(Size{mode.width, mode.height});
+        std::stable_sort(choice.sizes.begin(), choice.sizes.end(), [](const Size &a, const Size &b) {
+            return ratioIndex(a.width, a.height) < ratioIndex(b.width, b.height);
+        });
+        if (!choice.sizes.empty())
+            out.push_back(std::move(choice));
+    }
+    return out;
 }
 
 } // namespace apertar::imx283

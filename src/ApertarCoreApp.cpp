@@ -335,6 +335,8 @@ std::string settingsBody(const CaptureSettings &settings)
         << ",\"ladder_count\":" << settings.ladderCount
         << ",\"ladder_text\":\"" << escapeJson(settings.ladderText) << "\""
         << ",\"ladder_tops\":" << jsonNumberArray(settings.ladderTops)
+        << ",\"resolution_options\":" << resolutionOptionsJson(settings.resolutionOptions)
+        << ",\"raw_bit_depth_options\":" << bitDepthListJson(settings.rawBitDepthOptions)
         << ",\"limit_fps\":" << settings.limitFps
         << ",\"limit_short_fps\":" << settings.limitShortFps
         << ",\"limit_basis\":\"" << escapeJson(settings.limitBasis) << "\""
@@ -1504,6 +1506,15 @@ std::vector<Resolution> availablePcfResolutionOptions(const std::string &sensorN
     }
 
     if (sensor.find("imx283") != std::string::npos) {
+        // Activated sensor modes set for this depth and format: those and the running size, in the picker's order.
+        if (settings.resolutionOptionsActivated) {
+            std::vector<Resolution> sizes;
+            for (const ResolutionChoice &choice : settings.resolutionOptions)
+                for (const auto &size : choice.sizes)
+                    sizes.push_back(size.first);
+            if (!sizes.empty())
+                return sizes;
+        }
         // ProRes and H.264 video read the 12-bit 2x2 binned readout, 2.7K (the sanitiser forces it): ProRes its
         // full 3:2 picture and the 16:9 crop, H.264 the 16:9 crop.
         if (!settings.photoModeEnabled && settings.recordingFormat == RecordingFormat::Prores)
@@ -10457,6 +10468,8 @@ std::string ApertarCoreApp::buildWebStateJson() const
         << ",\"ladder_count\":" << settings.ladderCount
         << ",\"ladder_text\":\"" << escapeJson(settings.ladderText) << "\""
         << ",\"ladder_tops\":" << jsonNumberArray(settings.ladderTops)
+        << ",\"resolution_options\":" << resolutionOptionsJson(settings.resolutionOptions)
+        << ",\"raw_bit_depth_options\":" << bitDepthListJson(settings.rawBitDepthOptions)
         << ",\"limit_fps\":" << jsonNumber(settings.limitFps, 3)
         << ",\"limit_short_fps\":" << jsonNumber(settings.limitShortFps, 3)
         << ",\"limit_basis\":\"" << escapeJson(settings.limitBasis) << "\""
