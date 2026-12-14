@@ -11,7 +11,7 @@ namespace apertar::remotes {
 
 
 inline constexpr std::string_view kSection = "m5_remote";
-inline constexpr std::string_view kSettings[] = {"tally", "stay_awake", "hdmi_battery", "grove", "neorotary4"};
+inline constexpr std::string_view kSettings[] = {"tally", "drop_blink", "stay_awake", "hdmi_battery", "grove", "neorotary4"};
 inline constexpr std::string_view kPushInputs[] = {"a", "b", "g32", "g33"};
 inline constexpr std::string_view kEncoderInputs[] = {"enc0", "enc1", "enc2", "enc3"};
 inline constexpr std::string_view kPotInputs[] = {"pot0", "pot1"};

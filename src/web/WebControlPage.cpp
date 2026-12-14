@@ -4339,6 +4339,10 @@ std::string_view webControlPageHtml()
       min-width: 0;
     }
 
+    .m5-row.m5-unused {
+      opacity: 0.45;
+    }
+
     .m5-row .m5-number {
       flex: 0 1 100px;
     }
@@ -21556,6 +21560,7 @@ std::string_view webControlPageHtml()
         const switches = document.createElement("div");
         switches.className = "m5-switches";
         switches.appendChild(m5Toggle(name, "tally", "Tally light", true, "Red LED while the camera records."));
+        switches.appendChild(m5Toggle(name, "drop_blink", "Blink on dropped frames", true, "With the tally light on: it blinks for 2 s at each dropped frame, and on while frames keep dropping."));
         switches.appendChild(m5Toggle(name, "stay_awake", "Stay awake", false, "Wi-Fi at full speed all the time, for use on USB power. Off: the remote sleeps between uses and wakes at a press."));
         card.appendChild(switches);
 
@@ -21625,9 +21630,20 @@ std::string_view webControlPageHtml()
               block.appendChild(m5Row("Turn right", [m5Select(name, input + "_cw", true), m5TestButton(name, input, "cw")]));
               block.appendChild(m5Row("Turn left", [m5Select(name, input + "_ccw", true), m5TestButton(name, input, "ccw")]));
             }
+            const pressSet = !["", "none"].includes(m5Value(name, input));
             m5Gestures.forEach(([suffix, text]) => {
               const gesture = suffix === "" ? "press" : suffix.slice(1);
-              block.appendChild(m5Row(text, [m5Select(name, input + suffix, false), m5TestButton(name, input, gesture)]));
+              const select = m5Select(name, input + suffix, false);
+              const test = m5TestButton(name, input, gesture);
+              const row = m5Row(text, [select, test]);
+              if (suffix === "_single" && pressSet) {
+                // A click runs Press: with an action on Press, Single click stays unused.
+                select.disabled = true;
+                test.disabled = true;
+                row.classList.add("m5-unused");
+                row.title = "Press runs on every click. Set Press to None to use Single click.";
+              }
+              block.appendChild(row);
             });
           }
           card.appendChild(block);
@@ -21703,6 +21719,8 @@ std::string_view webControlPageHtml()
               const value = neoCamera ? (m5Remotes.neo || {})["encoder" + input.slice(3) + (suffix === "" ? "_press" : suffix)] : m5Value(remote.name, input + suffix);
               if (!value || value === "none")
                 return;
+              if (suffix === "_single" && !neoCamera && !["", "none"].includes(m5Value(remote.name, input)))
+                return;
               const pillText = (m5InputLabels[input] || input).replace(/ \(.\)$/, "") + " · " + (turns.some((t) => t[0] === suffix) ? text : m5ActionLabel(value) + (suffix ? " · " + text.toLowerCase() : ""));
               grid.appendChild(buildRemoteButton(pillText, remote.name + " " + input + " " + gesture, async () => {
                 const result = await m5Call({ cmd: "remote_input", name: remote.name, input: input, gesture: gesture });
@@ -21773,7 +21791,7 @@ std::string_view webControlPageHtml()
       m5Remotes.list = list;
       renderRemoteTiles();
       const signature = JSON.stringify(list.map((remote) => [remote.id, remote.name, remote.used, remote.connected, remote.inputs, remote.grove,
-        remote.stay_awake, remote.tally, remote.hdmi_battery, remote.neorotary4]));
+        remote.stay_awake, remote.tally, remote.drop_blink, remote.hdmi_battery, remote.neorotary4]));
       document.querySelectorAll("[data-m5-status]").forEach((element) => {
         const remote = list.find((candidate) => candidate.id === element.dataset.m5Status);
         if (remote)

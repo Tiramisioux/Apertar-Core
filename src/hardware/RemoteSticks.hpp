@@ -8,6 +8,7 @@
 //   enabled=true
 //   stick_94b97e8d8c60=apertar-remote0
 //   apertar_remote0_tally=true            # red LED while recording
+//   apertar_remote0_drop_blink=true       # the tally blinks while the take drops frames (2 s at least)
 //   apertar_remote0_stay_awake=false      # Wi-Fi at full speed all the time (else light sleep between uses)
 //   apertar_remote0_hdmi_battery=off      # on the HDMI output: off | percent | time (minutes left)
 //   apertar_remote0_grove=auto            # auto|none|buttons|pot|pots|encoder|neorotary4
@@ -29,6 +30,7 @@ namespace apertar::remotes {
 struct Setup {
     std::string name;
     bool tally = true;
+    bool dropBlink = true;
     bool stayAwake = false;
     std::string hdmiBattery = "off";     // off | percent | time; true reads as percent
     std::string grove = "auto";
@@ -68,6 +70,7 @@ inline Setup setupFor(const hwconf::Document &doc, const std::string &name)
         return v ? hwconf::truthy(*v, fallback) : fallback;
     };
     setup.tally = flag("tally", true);
+    setup.dropBlink = flag("drop_blink", true);
     setup.stayAwake = flag("stay_awake", false);
     if (const auto h = value(doc, name, "hdmi_battery")) {
         if (*h == "percent" || *h == "time") setup.hdmiBattery = *h;

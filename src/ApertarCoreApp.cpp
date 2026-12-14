@@ -9303,6 +9303,7 @@ WebServer::Response ApertarCoreApp::handleWebRequest(const WebServer::Request &r
         const auto buffer = camera_.frameBufferStatus();
         response.body = "{" + bufferMembers(buffer.used, buffer.capacity, buffer.mode) +
             ",\"recording\":" + (buffer.recording && !bufferbudget::safetyStopState().active.load(std::memory_order_acquire) ? "true" : "false") +
+            ",\"recording_dropped_frames\":" + std::to_string(camera_.recordingDroppedFrames()) +   // remotes' tally blinks
             ",\"audio_input_level\":" + std::to_string(webAudioInputLevel()) + "}";
         return response;
     }
@@ -14417,6 +14418,7 @@ std::string ApertarCoreApp::remoteHelloReply(const ControlCommand &command)
     body << "\"name\":\"" << escapeJson(used ? named->second : seen.suggested) << "\""
          << ",\"used\":" << (used ? "true" : "false")
          << ",\"tally\":" << (setup.tally ? "true" : "false")
+         << ",\"drop_blink\":" << (setup.dropBlink ? "true" : "false")
          << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
          << ",\"grove\":\"" << escapeJson(setup.grove) << "\""
          << ",\"recording\":" << (camera_.isRecording() ? "true" : "false")
@@ -14495,10 +14497,27 @@ std::string ApertarCoreApp::remoteInputReply(const ControlCommand &command)
         section = "neorotary4";
         key = "encoder" + input.substr(3) + (suffix->empty() ? std::string("_press") : *suffix);
     }
+    // With an action on Press, a single click is not used: the press already ran it (every button and knob press).
+    if (gesture == "single") {
+        const std::string pressKey = neo && setup.neorotary4 == "camera" ? "encoder" + input.substr(3) + "_press" : prefix + "_" + input;
+        const auto press = hwconf::valueOf(doc, section, pressKey);
+        if (press && !press->empty() && *press != "none")
+            return okReply(command.id, "\"action\":\"none\"");
+    }
     const auto assigned = hwconf::valueOf(doc, section, key);
     noteInputSeen(section + "|" + key);
-    if (!assigned || assigned->empty() || *assigned == "none")
-        return okReply(command.id, "\"action\":\"none\",\"text\":\"NOT SET\"");
+    if (!assigned || assigned->empty() || *assigned == "none") {
+        // A click sends press and then single: when another gesture of this input has an action, the unused one
+        // passes quietly, so the stick keeps the first reply (RECORDING) on its screen. NOT SET only for an input
+        // with nothing on it.
+        const std::string base = neo && setup.neorotary4 == "camera" ? "encoder" + input.substr(3) : prefix + "_" + input;
+        bool anySet = false;
+        for (const char *other : {"", "_press", "_single", "_double", "_triple", "_hold", "_cw", "_ccw"}) {
+            const auto v = hwconf::valueOf(doc, section, base + other);
+            anySet = anySet || (v && !v->empty() && *v != "none");
+        }
+        return okReply(command.id, anySet ? std::string("\"action\":\"none\"") : std::string("\"action\":\"none\",\"text\":\"NOT SET\""));
+    }
 
     // remote_battery: the stick shows its battery screen; the rest of a list still runs on the camera.
     std::string actions;
@@ -14567,7 +14586,7 @@ std::string ApertarCoreApp::remotesJson() const
         } else {
             out << ",\"connected\":false,\"last_seen_s\":null";
         }
-        out << ",\"tally\":" << (setup.tally ? "true" : "false") << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
+        out << ",\"tally\":" << (setup.tally ? "true" : "false") << ",\"drop_blink\":" << (setup.dropBlink ? "true" : "false") << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
             << ",\"hdmi_battery\":\"" << setup.hdmiBattery << "\""
             << ",\"grove\":\"" << escapeJson(setup.grove) << "\",\"neorotary4\":\"" << escapeJson(setup.neorotary4) << "\"}";
     };
@@ -14580,7 +14599,7 @@ std::string ApertarCoreApp::remotesJson() const
     return out.str();
 }
 
-// set_remote: id= name= names a stick (name=none: not in use); name= with any of tally, stay_awake (true|false), hdmi_battery (off|percent|time)
+// set_remote: id= name= names a stick (name=none: not in use); name= with any of tally, drop_blink, stay_awake (true|false), hdmi_battery (off|percent|time)
 // (true|false), grove (auto|none|buttons|pot|pots|encoder|neorotary4), neorotary4 (camera|own) sets that name's switches;
 // name= field=<input><suffix> value=<actions> assigns an input (a_single=record_toggle; value=none or empty removes it);
 // name= action=identify|battery: queued for the stick's next hello. Through the store like set_buffer_mode.
@@ -14615,7 +14634,7 @@ std::string ApertarCoreApp::setRemoteReply(const ControlCommand &command)
             const std::string mode = (*h == "percent" || *h == "time") ? *h : (*h == "off" || !*parsed) ? "off" : "percent";
             edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_hdmi_battery", mode});
         }
-        for (const char *flag : {"tally", "stay_awake"}) {
+        for (const char *flag : {"tally", "drop_blink", "stay_awake"}) {
             if (const auto v = command.string(flag)) {
                 const auto parsed = boolFieldValue(*v);
                 if (!parsed)
