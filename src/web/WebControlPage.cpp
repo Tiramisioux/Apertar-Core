@@ -425,6 +425,12 @@ std::string_view webControlPageHtml()
       display: none;
     }
 
+    /* The waiting card stays out of the camera view (Safari on iPhone shows the stream without telling the page);
+       "Preview unavailable. Retrying..." still shows. */
+    html.camera-view #previewOverlay:not(:has(.preview-center-card.error)) {
+      display: none;
+    }
+
     html.camera-view .toast {
       z-index: 1000;
     }
@@ -549,8 +555,7 @@ std::string_view webControlPageHtml()
       justify-content: center;
     }
 
-    .cv-back img,
-    html.camera-view .cv-clips img {
+    .cv-back img {
       width: 20px;
       height: 20px;
     }
@@ -714,16 +719,11 @@ std::string_view webControlPageHtml()
     }
 
     html.camera-view .cv-clips {
-      position: absolute;
-      right: var(--cv-safe-right);
       top: calc(var(--cv-safe-top) + 102px);
-      z-index: 3;
-      width: 44px;
-      height: 44px;
-      box-sizing: border-box;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(0, 0, 0, 0.55);
+    }
+
+    html.camera-view .cv-clips:disabled {
+      opacity: 0.4;
     }
 
     html.camera-view .cv-stats {
@@ -6102,8 +6102,8 @@ std::string_view webControlPageHtml()
             <div class="cv-lens-line" id="cvLensLine" hidden></div>
             <button class="cv-cell cv-res" id="cvRes" type="button" data-key="resolution"><span class="cv-cell-label">RESOLUTION</span><span class="cv-cell-value">--</span></button>
             <button class="cv-back" id="cvBack" type="button" aria-label="Menus" title="Menus"><img src="/icons/settings.png" alt=""></button>
-            <button class="cv-round cv-clips" id="cvClipsButton" type="button" aria-label="Clips" title="Clips">
-              <img class="icon-image" src="/icons/folder.png" alt="">
+            <button class="cv-back cv-clips" id="cvClipsButton" type="button" aria-label="Clips" title="Clips">
+              <img src="/icons/folder.png" alt="">
             </button>
             <div class="cv-chips" id="cvChips">
               <div class="cv-vu" id="cvVu" hidden>
