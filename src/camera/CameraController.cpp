@@ -12367,12 +12367,17 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
         candidates = candidatesLocked(modeLadder_, out);
     out.ladderCount = static_cast<uint32_t>(covered ? candidates.size() : enabledModesLocked(modeLadder_).size());
     out.ladderActive = modeLadder_.enabled && !ladderOverride_ && covered && ladder::chooseMode(candidates, 0.0, modeLadder_.manualOrder) >= 0;
+    // ProRes and H.264 name both depths: "2736\u00d71540 \u00b7 Sensor 12-bit \u00b7 ProRes 422 HQ 10-bit". A raw file keeps the
+    // sensor's depth, so raw formats name it once.
+    const bool processed = isProcessedVideoFormat(out.recordingFormat);
     const std::string base = !covered ? std::string()
         : std::to_string(out.resolution.width) + "\u00d7" + std::to_string(out.resolution.height) + " \u00b7 " +
-          (out.clearHdr ? "Clear HDR " : "") + std::to_string(out.rawBitDepth) + "-bit";
+          (processed ? "Sensor " : "") + (out.clearHdr ? "Clear HDR " : "") + std::to_string(out.rawBitDepth) + "-bit";
+    const std::string format = compressionLabel(out) + (out.recordingFormat == RecordingFormat::Prores ? " 10-bit"
+                                                        : out.recordingFormat == RecordingFormat::H264 ? " 8-bit" : "");
     if (!out.ladderActive) {
         if (!base.empty())
-            out.ladderText = base + " \u00b7 " + compressionLabel(out) +
+            out.ladderText = base + " \u00b7 " + format +
                              (modeLadder_.enabled ? (ladderOverride_ ? " (ladder overridden)" : "") : " (ladder off)");
         // A mode picked by hand: an FPS change between takes ends the override (setFps) and the ladder picks the mode
         // again, so the FPS choices reach the top of the ladder, not the ceiling of this mode (the encoder stopped at 30, not 33).
@@ -12399,8 +12404,8 @@ void CameraController::fillLadderFieldsLocked(CaptureSettings &out) const
     out.fpsMax = top;
     std::ostringstream cap;
     cap << runningCap;
-    out.ladderText = out.ladderRung ? base + " \u00b7 " + compressionLabel(out) + " \u00b7 up to " + cap.str() + " fps"
-                                    : base + " \u00b7 " + compressionLabel(out);
+    out.ladderText = out.ladderRung ? base + " \u00b7 " + format + " \u00b7 up to " + cap.str() + " fps"
+                                    : base + " \u00b7 " + format;
 }
 
 // The derived limit fields (never persisted): what the table says the running mode holds, for the take length the table names, at

@@ -5919,7 +5919,7 @@ std::string_view webControlPageHtml()
               </div>
               <div class="settings-card-head compact-head">
                 <div>
-                  <h3 class="settings-card-title">Bit Depth</h3>
+                  <h3 class="settings-card-title">Sensor Bit Depth</h3>
                   <p class="settings-card-copy" id="settingsRawBitDepthNote">Raw sensor bit depth for IMX585/IMX294 capture.</p>
                 </div>
                 <div class="online-pill" id="settingsRawBitDepthValue">12-bit</div>
@@ -9032,7 +9032,7 @@ std::string_view webControlPageHtml()
     }
     const ladderGroups = [["chdr", "4K Clear HDR"], ["4k", "4K"], ["crop", "4K crops"], ["2k", "HD binned"]];
     // The IMX283's groups (design §5.3): by binning, the 1x1 readout split into the full frame and its windows.
-    const imx283LadderGroups = [["full", "5.5K full frame"], ["win", "5.5K windows (1×1)"], ["bin2", "2.7K 2×2 binned"],
+    const imx283LadderGroups = [["full", "5.4K full frame"], ["win", "5.4K windows (1×1)"], ["bin2", "2.7K 2×2 binned"],
       ["bin3", "1.8K 3×3 binned"]];
 
     // The Modes cards edit one camera. state.ladder* holds that camera's ladder; the other's waits in state.ladderStash.
@@ -9332,12 +9332,16 @@ std::string_view webControlPageHtml()
       };
     }
 
-    // "3840×2160 · Clear HDR 16-bit · Uncompressed": the camera's mode when the ladder does not run it.
+    // "3840×2160 · Clear HDR 16-bit · Uncompressed": the camera's mode when the ladder does not run it. ProRes and H.264
+    // name both depths, as Core's ladder_text: "2736×1540 · Sensor 12-bit · ProRes HQ 10-bit".
     function ladderSnapshotLine(snapshot) {
       const mode = ladderSnapshotMode(snapshot);
       const format = recordingFormatLabel(snapshot.recording_format);
-      const compression = format === "CinemaDNG" ? ladderCompression(cdngCompressionValueForSnapshot(snapshot)).label : format;
-      return ladderSizeText(mode) + (ladderCrop(mode).cropIn ? " crop in" : "") + " · " + ladderClassText(mode) + " · " + compression;
+      const fileBits = format.startsWith("ProRes") || processedVideoRecordFormat(format) ? recordedFileBitDepth(snapshot) : 0;
+      const compression = format === "CinemaDNG" ? ladderCompression(cdngCompressionValueForSnapshot(snapshot)).label
+        : format + (fileBits > 0 ? " " + fileBits + "-bit" : "");
+      return ladderSizeText(mode) + (ladderCrop(mode).cropIn ? " crop in" : "") + " · " + (fileBits > 0 ? "Sensor " : "") +
+        ladderClassText(mode) + " · " + compression;
     }
 
     // The resolution (1-based) that runs an FPS: the first whose top reaches it (Core's ladder_tops).
@@ -10634,17 +10638,17 @@ std::string_view webControlPageHtml()
     }
 
     // IMX283 (cinemate-port driver): Core's resolution is the active picture, so these are the sizes of
-    // Imx283Modes.hpp, not the transport frames. A base is one sensor mode (5.5K, 2.7K 2x2, 1.8K 3x3 at
-    // 12-bit; 5.5K, 4K UHD at 10-bit); its ratio row is the base plus the aspect crops of the same readout.
+    // Imx283Modes.hpp, not the transport frames. A base is one sensor mode (5.4K, 2.7K 2x2, 1.8K 3x3 at
+    // 12-bit; 5.4K, 4K UHD at 10-bit); its ratio row is the base plus the aspect crops of the same readout.
     // groups: [driver fps floor, the active sizes at that floor]. The floor is Core's fps fallback.
     const imx283Bases = {
       12: [
-        { value: "5472x3648", label: "5.5K", groups: [[21.401, "5472x3648 3648x3648 4864x3648 5016x3648 5472x3080 5472x2956 5472x2880 5472x2736 5472x2488 5472x2464 5472x2328 5472x2288 5472x2188 5472x2144"]] },
+        { value: "5472x3648", label: "5.4K", groups: [[21.401, "5472x3648 3648x3648 4864x3648 5016x3648 5472x3080 5472x2956 5472x2880 5472x2736 5472x2488 5472x2464 5472x2328 5472x2288 5472x2188 5472x2144"]] },
         { value: "2736x1824", label: "2.7K 2×2", groups: [[51.796, "2736x1824 1824x1824 2432x1824 2508x1824"], [60.271, "2736x1540 2736x1478 2736x1440 2736x1368 2736x1244 2736x1232 2736x1164 2736x1144 2736x1094 2736x1072"]] },
         { value: "1824x1216", label: "1.8K 3×3", groups: [[60.362, "1824x1216 1216x1216 1620x1216 1672x1216 1820x1024 1824x984 1824x960 1824x912 1824x828 1824x820 1824x776 1824x764 1820x728 1824x716"]] },
       ],
       10: [
-        { value: "5472x3648", label: "5.5K", groups: [[25.48, "5472x3648 3648x3648 4864x3648 5016x3648"], [30.173, "5472x3076 5472x2956 5472x2880 5472x2736 5472x2488 5472x2464 5472x2328 5472x2288 5472x2188 5472x2144"]] },
+        { value: "5472x3648", label: "5.4K", groups: [[25.48, "5472x3648 3648x3648 4864x3648 5016x3648"], [30.173, "5472x3076 5472x2956 5472x2880 5472x2736 5472x2488 5472x2464 5472x2328 5472x2288 5472x2188 5472x2144"]] },
         { value: "3840x2160", label: "4K", groups: [[60.16, "3840x2160"]] },
       ],
     };
@@ -11516,6 +11520,28 @@ std::string_view webControlPageHtml()
       if (bitDepth === 16)
         return "16-bit";
       return bitDepth === 10 ? "10-bit" : "12-bit";
+    }
+
+    // The file's bit depth: ProRes 10-bit (4:2:2), H.264 8-bit (4:2:0), a raw take the sensor's (raw_bit_depth);
+    // 0 for stills. raw_bit_depth is always the sensor's readout.
+    function recordedFileBitDepth(snapshot) {
+      if (stillCaptureForSnapshot(snapshot))
+        return 0;
+      const label = recordingFormatLabel(snapshot && snapshot.recording_format);
+      if (label.startsWith("ProRes"))
+        return 10;
+      if (processedVideoRecordFormat(label))
+        return 8;
+      return speedRampFormatSupported(snapshot) ? rawBitDepthNumber(snapshot && snapshot.raw_bit_depth) : 0;
+    }
+
+    // The depth on a resolution line: the sensor's readout for raw takes and ProRes (its size is the sensor mode's);
+    // 0 for H.264 (its line shows the output size) and stills.
+    function sensorBitDepthForResolutionLine(snapshot) {
+      if (stillCaptureForSnapshot(snapshot))
+        return 0;
+      const label = recordingFormatLabel(snapshot && snapshot.recording_format);
+      return label.startsWith("ProRes") || speedRampFormatSupported(snapshot) ? rawBitDepthNumber(snapshot && snapshot.raw_bit_depth) : 0;
     }
 
     function rawBitDepthAvailableForSensor(sensorLower) {
@@ -12839,7 +12865,8 @@ std::string_view webControlPageHtml()
       const snapshotSensorLower = sensorNameLower(snapshot);
       const rawBitDepthAvailable = rawBitDepthAvailableForSensor(snapshotSensorLower);
       const rawBitDepthFixedForH264 = fixedTenBitRecordFormat;
-      const rawBitDepthText = rawBitDepthFixedForH264 ? (recordingFeatureSupported(snapshot, "h264_hardware") ? "8-bit" : "10-bit") : rawBitDepthLabel(snapshot && snapshot.raw_bit_depth);
+      // The sensor's readout in every format (Core's raw_bit_depth); a ProRes or H.264 file has its own (recordedFileBitDepth).
+      const rawBitDepthText = rawBitDepthLabel(snapshot && snapshot.raw_bit_depth);
       const rawBitDepthSelectOptions = rawBitDepthOptions.map((value) => ({
         value,
         label: value,
@@ -13098,7 +13125,7 @@ std::string_view webControlPageHtml()
               }, true, !!snapshot.recording || !recordingFeatureSupported(snapshot, "raw_compression") || ladderActive);
               card.appendChild(compressionField);
             }
-            const bitDepthBlock = createFavoriteSelectBlock("Bit Depth", rawBitDepthText, rawBitDepthSelectOptions, rawBitDepthText, async (value) => {
+            const bitDepthBlock = createFavoriteSelectBlock("Sensor Bit Depth", rawBitDepthText, rawBitDepthSelectOptions, rawBitDepthText, async (value) => {
               if (rawBitDepthFixedForH264)
                 return;
               await dispatchFavoriteCommand({ cmd: "set_raw_bit_depth", value: rawBitDepthNumber(value) });
@@ -15768,7 +15795,7 @@ std::string_view webControlPageHtml()
     // Per pane: its settings pills and its recording state. CAM0's pills are the picture's own badges' text; CAM1's come
     // from cam1.settings ("-" and dimmed before they exist). The pane frames show only with the recording-frame option on.
     function panePillTexts(settings) {
-      const bits = rawBitDepthNumber(settings.raw_bit_depth);
+      const bits = sensorBitDepthForResolutionLine(settings);   // the sensor's depth, as the resolution badge
       const resolution = String(settings.resolution || "") + (bits > 0 ? " · " + bits + "-bit" : "") + (settings.clear_hdr ? " · Clear HDR" : "");
       const isoInUse = settings.iso_auto && Number(settings.iso_actual) > 0 ? Number(settings.iso_actual) : 0;
       const wbInUse = settings.wb_auto && settings.wb_measured && Number(settings.wb_actual_kelvin) > 0
@@ -17796,7 +17823,8 @@ std::string_view webControlPageHtml()
       const snapshotSensorLower = sensorNameLower(snapshot);
       const rawBitDepthAvailable = rawBitDepthAvailableForSensor(snapshotSensorLower);
       const rawBitDepthFixedForH264 = fixedTenBitRecordFormat;
-      const rawBitDepthText = rawBitDepthFixedForH264 ? (recordingFeatureSupported(snapshot, "h264_hardware") ? "8-bit" : "10-bit") : rawBitDepthLabel(snapshot.raw_bit_depth);
+      // The sensor's readout in every format (Core's raw_bit_depth); a ProRes or H.264 file has its own (recordedFileBitDepth).
+      const rawBitDepthText = rawBitDepthLabel(snapshot.raw_bit_depth);
       const h264ResolutionText = h264ResolutionLabel(snapshot);
       const timecodeText = timecodeModeLabel(snapshot.timecode_mode);
       const autofocusModeText = autofocusModeLabel(snapshot.af_mode);
@@ -17943,10 +17971,10 @@ std::string_view webControlPageHtml()
         dropBadge.setAttribute("aria-label", dropBadge.title);
       }
       updateVuMeter(snapshot);
-      // Raw takes say what the sensor delivers on the resolution line: "4K · 16-bit · Clear HDR".
-      const rawBits = rawBitDepthNumber(snapshot.raw_bit_depth);
-      const rawResolutionDetail = speedRampFormatSupported(snapshot) && rawBits > 0
-        ? " · " + rawBits + "-bit" + (snapshot.clear_hdr ? " · Clear HDR" : "") : "";
+      // The resolution line names the sensor's readout: "3840x2160 · 16-bit · Clear HDR", ProRes "2736x1540 · 12-bit".
+      // The ProRes file's 10-bit is on the Sensor Bit Depth card and the mode line. H.264 shows its output size.
+      const sensorBits = sensorBitDepthForResolutionLine(snapshot);
+      const rawResolutionDetail = sensorBits > 0 ? " · " + sensorBits + "-bit" + (snapshot.clear_hdr ? " · Clear HDR" : "") : "";
       setText("resolutionBadge", h264RecordFormat ? h264OutputResolutionLabel(snapshot) : resolutionLabel + rawResolutionDetail);
       setText("fpsBadge", String(Math.round(shownFps(snapshot))) + " FPS");
       // Auto shows the value in use, not the word; green whenever the camera set it.
@@ -18047,7 +18075,7 @@ std::string_view webControlPageHtml()
       renderClipNames(snapshot, isRecording);
       setText("settingsRawBitDepthValue", rawBitDepthText);
       setText("settingsRawBitDepthNote", rawBitDepthFixedForH264
-        ? recordFormatText + (recordingFeatureSupported(snapshot, "h264_hardware") ? " uses 8-bit YUV420 hardware encoding." : " uses processed video output, so capture is fixed to 10-bit here.")
+        ? "Sensor readout. " + recordFormatText + " files are " + (recordedFileBitDepth(snapshot) === 10 ? "10-bit 4:2:2." : "8-bit 4:2:0.")
         : (rawBitDepthAvailable
           ? "Raw sensor bit depth for the active capture mode."
           : "Bit-depth selection is available on supported RAW sensors."));
