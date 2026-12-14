@@ -994,6 +994,15 @@ std::string_view webControlPageHtml()
         bottom: calc(var(--cv-safe-bottom) + 58px);
       }
 
+      /* A narrow screen (cvTimecodeFit): the timecode above the bottom line, READY and the meter with it. */
+      html.camera-view.cv-tap-record.cv-tc-stack .preview-footer {
+        bottom: calc(var(--cv-safe-bottom) + 44px);
+      }
+
+      html.camera-view.cv-tap-record.cv-tc-stack .cv-chips {
+        bottom: calc(var(--cv-safe-bottom) + 102px);
+      }
+
       /* Upright: a smaller pill, so it fits between RESOLUTION and REMOTE on the bottom line. */
       html.camera-view .time-card {
         height: 32px;
@@ -22750,6 +22759,7 @@ std::string_view webControlPageHtml()
       document.documentElement.classList.toggle("cv-info-off", uiState.external_monitor_info_overlay === "Off");
       document.documentElement.classList.toggle("cv-tap-record", uiState.camera_view_tap_record_enabled === true);
       cvRemotesRender();
+      cvTimecodeFit();
       // Safari can show an MJPEG stream without a load event; the picture having a size is enough here.
       const stream = document.getElementById("previewStream");
       if (stream && stream.naturalWidth > 0 && !document.getElementById("previewOverlay").classList.contains("hidden")
@@ -22828,6 +22838,44 @@ std::string_view webControlPageHtml()
       const stage = document.getElementById("previewStage").getBoundingClientRect();
       host.style.right = Math.round(stage.right - textLeft + 14) + "px";
       host.style.bottom = Math.round(stage.bottom - mediaBox.bottom) + "px";
+    }
+
+    // Tap to record, upright: the timecode sits on the bottom line between RESOLUTION and REMOTE / MEDIA. When it
+    // would come within 8 px of either (a narrow screen, a long resolution), cv-tc-stack puts it above that line.
+    // The corners are measured, not the timecode's place, so the choice holds once made.
+    function cvTimecodeFit() {
+      const root = document.documentElement;
+      const time = document.querySelector(".preview-footer .time-card");
+      if (!cameraView.active || !time) {
+        root.classList.remove("cv-tc-stack");
+        return;
+      }
+      const textBox = (element) => {
+        if (!element || !element.getClientRects().length)
+          return null;
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const box = range.getBoundingClientRect();
+        return box.width > 0 ? box : null;
+      };
+      const stage = document.getElementById("previewStage").getBoundingClientRect();
+      const resolution = textBox(document.querySelector("#cvRes .cv-cell-value"));
+      const lefts = [stage.right];
+      const remotes = document.getElementById("cvRemotes");
+      if (remotes.children.length && remotes.getClientRects().length)
+        lefts.push(remotes.getBoundingClientRect().left);
+      const media = document.getElementById("cvStatsRight").firstElementChild;
+      if (media && !media.hidden)
+        Array.from(media.children).forEach((child) => {
+          const box = textBox(child);
+          if (box)
+            lefts.push(box.left);
+        });
+      const width = time.getBoundingClientRect().width;
+      const centre = stage.left + stage.width / 2;
+      const gap = 8;
+      root.classList.toggle("cv-tc-stack",
+        centre - width / 2 < (resolution ? resolution.right : stage.left) + gap || centre + width / 2 > Math.min(...lefts) - gap);
     }
 
     function cvVu() {
