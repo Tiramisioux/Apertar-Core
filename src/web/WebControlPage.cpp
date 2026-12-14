@@ -572,12 +572,12 @@ std::string_view webControlPageHtml()
       position: absolute;
       left: 0;
       right: 0;
-      bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px);
+      bottom: calc(var(--cv-safe-bottom) + 76px);
       z-index: 2;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       pointer-events: none;
     }
 
@@ -603,8 +603,8 @@ std::string_view webControlPageHtml()
     }
 
     .cv-vu-mic {
-      flex: 0 0 28px;
-      height: 28px;
+      flex: 0 0 22px;
+      height: 22px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.09);
       border: 1px solid rgba(255, 255, 255, 0.1);
@@ -614,13 +614,13 @@ std::string_view webControlPageHtml()
     }
 
     .cv-vu-mic img {
-      width: 16px;
-      height: 16px;
+      width: 13px;
+      height: 13px;
     }
 
     .cv-vu-bars {
       flex: 1;
-      height: 12px;
+      height: 10px;
       box-sizing: border-box;
       padding: 2px;
       border-radius: 3px;
@@ -642,27 +642,27 @@ std::string_view webControlPageHtml()
     .cv-vu-bars span.on.high { background: #ff5d5d; }
 
     .cv-chip {
-      height: 44px;
+      height: 34px;
       box-sizing: border-box;
-      border-radius: 22px;
-      padding: 0 14px;
+      border-radius: 17px;
+      padding: 0 12px;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       background: rgba(0, 0, 0, 0.44);
       border: 1px solid rgba(255, 255, 255, 0.04);
       transition: background 0.22s, border-color 0.22s;
     }
 
     .cv-chip-dot {
-      width: 12px;
-      height: 12px;
+      width: 10px;
+      height: 10px;
       border-radius: 999px;
       background: #00c951;
     }
 
     .cv-chip-text {
-      font-size: 18px;
+      font-size: 14px;
       font-weight: 700;
       letter-spacing: 1.8px;
       color: #ffffff;
@@ -700,15 +700,15 @@ std::string_view webControlPageHtml()
 
     /* The HDMI's DroppedFrameWarning: amber count in a dark amber pill. */
     .cv-chip-drop {
-      min-width: 30px;
-      height: 30px;
+      min-width: 24px;
+      height: 24px;
       box-sizing: border-box;
-      padding: 0 9px;
-      border-radius: 15px;
+      padding: 0 7px;
+      border-radius: 12px;
       background: rgba(59, 42, 19, 0.9);
       border: 1px solid rgba(170, 121, 55, 0.75);
       color: #ffd27a;
-      font-size: 17px;
+      font-size: 14px;
       font-weight: 700;
       display: flex;
       align-items: center;
@@ -956,11 +956,11 @@ std::string_view webControlPageHtml()
 
 
       html.camera-view .cv-res {
-        bottom: calc(var(--cv-safe-bottom) + 190px);
+        bottom: calc(var(--cv-safe-bottom) + 160px);
       }
 
       html.camera-view .cv-stats {
-        bottom: calc(var(--cv-safe-bottom) + 190px);
+        bottom: calc(var(--cv-safe-bottom) + 160px);
         width: 44vw;
       }
 
@@ -982,6 +982,10 @@ std::string_view webControlPageHtml()
     }
 
     @media (max-height: 430px) {
+      html.camera-view .cv-chips {
+        bottom: calc(var(--cv-safe-bottom) + 66px);
+      }
+
       html.camera-view .cv-stats {
         gap: 6px;
       }
