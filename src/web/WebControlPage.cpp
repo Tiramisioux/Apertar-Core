@@ -374,7 +374,7 @@ std::string_view webControlPageHtml()
     .cv-remotes,
     .cv-clips,
     .cv-lens-line,
-    .cv-res,
+    .cv-cell.cv-res,
     .cv-back,
     .cv-chips,
     .cv-stats,
