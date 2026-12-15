@@ -134,6 +134,8 @@ private:
     // M5Stick remotes (RemoteSticks.hpp): hello and inputs from the sticks, the list, the settings, queued actions.
     std::string remoteHelloReply(const ControlCommand &command);
     std::string remoteInputReply(const ControlCommand &command);
+    // What a stick's knob or button changed and its value now, for its screen ({"ISO","800"}); {"",""} when unknown.
+    std::pair<std::string, std::string> remoteFeedback(const std::string &actionOrTarget);
     std::string setRemoteReply(const ControlCommand &command);
     std::string remotesJson() const;
     // The camera's hotspot name and password (UI.conf, the touch UI's keys), applied at once when the hotspot runs.

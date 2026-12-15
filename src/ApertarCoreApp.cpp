@@ -14435,6 +14435,15 @@ std::string ApertarCoreApp::remoteHelloReply(const ControlCommand &command)
     return okReply(command.id, body.str());
 }
 
+namespace {
+// ,"label":"ISO","value":"800" for a remote_input reply, or nothing.
+std::string remoteFeedbackJson(const std::pair<std::string, std::string> &feedback)
+{
+    if (feedback.first.empty()) return {};
+    return ",\"label\":\"" + escapeJson(feedback.first) + "\",\"value\":\"" + escapeJson(feedback.second) + "\"";
+}
+} // namespace
+
 // remote_input: id= (a stick) or name= (the WebUI's Test), input=a|b|g32|g33|enc0..3|pot0..1, then gesture=press|single|
 // double|triple|hold|cw|ccw (steps= for turns) or value=0..4095 (pots). Runs what the file holds for that input, through
 // the same path as the GPIO and NeoRotary inputs. remote_battery is the stick's own: the reply says local=battery.
@@ -14484,7 +14493,7 @@ std::string ApertarCoreApp::remoteInputReply(const ControlCommand &command)
         event.usePresets = remotes::value(doc, name, input + "_mode").value_or("") == "preset";
         noteInputSeen("m5_remote|" + prefix + "_" + input);
         handleHardwareAnalogInput(event);
-        return okReply(command.id, "\"action\":\"" + escapeJson(event.target) + "\"");
+        return okReply(command.id, "\"action\":\"" + escapeJson(event.target) + "\"" + remoteFeedbackJson(remoteFeedback(event.target)));
     }
 
     const std::string gesture = command.string("gesture").value_or("");
@@ -14552,7 +14561,102 @@ std::string ApertarCoreApp::remoteInputReply(const ControlCommand &command)
                        escapeJson(key) + "\"";
     if (battery)
         body += ",\"local\":\"battery\"";
+    body += remoteFeedbackJson(remoteFeedback(actions));
     return okReply(command.id, body);
+}
+
+// For the stick's screen while a knob turns: a short label and the value after the action, read back from the
+// settings (ISO 800, WB 5600K, SHUTTER 180, FOCUS 42%). The first action of a list that has a value counts.
+std::pair<std::string, std::string> ApertarCoreApp::remoteFeedback(const std::string &actionOrTarget)
+{
+    const auto starts = [](const std::string &token, std::initializer_list<const char *> prefixes) {
+        for (const char *p : prefixes)
+            if (token.rfind(p, 0) == 0) return true;
+        return false;
+    };
+    const auto percent = [](double fraction) { return std::to_string(static_cast<int>(std::lround(fraction * 100.0))) + "%"; };
+    std::stringstream list(actionOrTarget);
+    std::string item;
+    while (std::getline(list, item, ',')) {
+        const std::string token = hardware::actions::normalizeToken(item);
+        if (token.empty()) continue;
+        const SharedUiSettingsSnapshot ui = readSharedUiSettings();
+        const CaptureSettings s = camera_.settings();
+        if (starts(token, {"iso"}))
+            return {"ISO", s.isoAuto ? "AUTO" : std::to_string(s.iso)};
+        if (starts(token, {"shutter"})) {
+            if (s.shutterAuto) return {"SHUTTER", "AUTO"};
+            if (ui.photoModeEnabled || camera_.timelapseActive())
+                return {"SHUTTER", "1/" + std::to_string(static_cast<long>(std::lround(1000000.0 / std::max<uint32_t>(1, s.shutterUs))))};
+            return {"SHUTTER", compactNumber(std::round(s.shutterUs * s.fps * 360.0 / 1000000.0 * 10.0) / 10.0)};
+        }
+        if (starts(token, {"fps"}))
+            return {"FPS", compactNumber(s.fps)};
+        if (starts(token, {"wb", "white_balance", "whitebalance"}))
+            return {"WB", s.whiteBalanceAuto ? "AUTO" : std::to_string(s.whiteBalanceKelvin) + "K"};
+        if (starts(token, {"ev_"})) {
+            const int thirds = static_cast<int>(std::lround(s.exposureCompensation * 3.0));
+            const int whole = std::abs(thirds) / 3, rest = std::abs(thirds) % 3;
+            std::string text = thirds > 0 ? "+" : (thirds < 0 ? "-" : "");
+            text += whole || !rest ? std::to_string(whole) : "";
+            if (rest) text += std::string(whole ? " " : "") + std::to_string(rest) + "/3";
+            return {"EV", text};
+        }
+        if (starts(token, {"resolution", "res_"}) || token == "res")
+            return {"RES", std::to_string(s.resolution.width) + "x" + std::to_string(s.resolution.height)};
+        if (starts(token, {"lens_focus", "focus_far", "focus_near", "focus_position"})) {
+            // The focus distance as the lens reports it, in metres (its zone: 2.2-6.5m, INF at the far end), as the
+            // lens panel shows it; a lens without distances: the position in % of its range.
+            const hardware::cef168::Status status = lens_.read(false);
+            const auto metres = [](double m) {
+                char text[16];
+                std::snprintf(text, sizeof(text), m < 1.0 ? "%.2f" : (m < 10.0 ? "%.1f" : "%.0f"), m);
+                return std::string(text);
+            };
+            double nearM = 0.0, farM = 0.0;
+            bool infinite = false;
+            if (status.data && status.data->distanceMinCm != 0) {
+                const unsigned nearCm = status.data->distanceMinCm, farCm = status.data->distanceMaxCm;
+                infinite = farCm == hardware::cef168::kInfiniteCm || nearCm == hardware::cef168::kInfiniteCm;
+                nearM = nearCm == hardware::cef168::kInfiniteCm ? 0.0 : nearCm / 100.0;
+                farM = infinite ? 0.0 : farCm / 100.0;
+            } else if (status.serial.connected && status.serial.distance && status.serial.distance->minMetres > 0.0) {
+                nearM = status.serial.distance->minMetres;
+                infinite = status.serial.distance->infinite;
+                farM = infinite ? 0.0 : status.serial.distance->maxMetres;
+            }
+            if (infinite && nearM <= 0.0) return {"FOCUS", "INF"};
+            if (nearM > 0.0) {
+                const std::string low = metres(nearM);
+                if (infinite) return {"FOCUS", low + "m-INF"};
+                const std::string high = farM > 0.0 ? metres(farM) : low;
+                return {"FOCUS", low == high ? low + "m" : low + "-" + high + "m"};
+            }
+            const auto range = hardware::cef168::statusFocusRange(status);
+            if (!status.data || !range || range->second <= range->first) return {"FOCUS", ""};
+            return {"FOCUS", percent((status.data->focusCurrent - range->first) / static_cast<double>(range->second - range->first))};
+        }
+        if (starts(token, {"lens_iris", "iris"})) {
+            const auto iris = lens_.iris();
+            return {"IRIS", iris ? "F" + compactNumber(std::round(*iris * 10.0) / 10.0) : ""};
+        }
+        if (token == "preview_wipe_direction") continue;
+        if (starts(token, {"preview_wipe", "wipe"}))
+            return {"WIPE", std::to_string(ui.previewWipe) + "%"};
+        if (starts(token, {"preview_opacity", "opacity_preview", "stack_opacity"}) || token == "opacity_up" || token == "opacity_down")
+            return {"OPACITY", std::to_string(ui.previewOpacity) + "%"};
+        if (starts(token, {"lut"})) {
+            std::string file = ui.lutPreviewFile;
+            if (const auto dot = file.rfind('.'); dot != std::string::npos) file.resize(dot);
+            return {"LUT", ui.lutPreviewEnabled ? file.substr(0, 19) : "OFF"};
+        }
+        if (token == "focus_peaking_threshold") return {"PEAKING", percent(ui.focusPeakingThreshold)};
+        if (token == "zebra_threshold") return {"ZEBRA", percent(ui.zebraThreshold)};
+        if (token == "input_volume") return {"INPUT", std::to_string(ui.inputVolume) + "%"};
+        if (token == "headphone_volume") return {"PHONES", std::to_string(ui.headphoneVolume) + "%"};
+        if (token == "camera_controls_opacity") return {"CONTROLS", percent(ui.cameraControlsOpacity)};
+    }
+    return {"", ""};
 }
 
 // list_remotes (and get_state's remotes): every stick heard from or named in the file, with its battery.
