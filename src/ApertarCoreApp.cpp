@@ -14425,6 +14425,7 @@ std::string ApertarCoreApp::remoteHelloReply(const ControlCommand &command)
          << ",\"tally\":" << (setup.tally ? "true" : "false")
          << ",\"drop_blink\":" << (setup.dropBlink ? "true" : "false")
          << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
+         << ",\"screen_rotation\":" << setup.screenRotation
          << ",\"grove\":\"" << escapeJson(setup.grove) << "\""
          << ",\"recording\":" << (camera_.isRecording() ? "true" : "false")
          << ",\"standby\":" << (standby ? "true" : "false")
@@ -14593,6 +14594,7 @@ std::string ApertarCoreApp::remotesJson() const
         }
         out << ",\"tally\":" << (setup.tally ? "true" : "false") << ",\"drop_blink\":" << (setup.dropBlink ? "true" : "false") << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
             << ",\"hdmi_battery\":\"" << setup.hdmiBattery << "\""
+            << ",\"screen_rotation\":" << setup.screenRotation
             << ",\"grove\":\"" << escapeJson(setup.grove) << "\",\"neorotary4\":\"" << escapeJson(setup.neorotary4) << "\"}";
     };
     for (const auto &[id, s] : seen)
@@ -14604,7 +14606,8 @@ std::string ApertarCoreApp::remotesJson() const
     return out.str();
 }
 
-// set_remote: id= name= names a stick (name=none: not in use); name= with any of tally, drop_blink, stay_awake (true|false), hdmi_battery (off|percent|time)
+// set_remote: id= name= names a stick (name=none: not in use); name= with any of tally, drop_blink, stay_awake
+// (true|false), screen_rotation (0|90|180|270), hdmi_battery (off|percent|time)
 // (true|false), grove (auto|none|buttons|pot|pots|encoder|neorotary4), neorotary4 (camera|own) sets that name's switches;
 // name= field=<input><suffix> value=<actions> assigns an input (a_single=record_toggle; value=none or empty removes it);
 // name= action=identify|battery: queued for the stick's next hello. Through the store like set_buffer_mode.
@@ -14638,6 +14641,11 @@ std::string ApertarCoreApp::setRemoteReply(const ControlCommand &command)
                 return errorReply(command.id, "hdmi_battery is off, percent or time.");
             const std::string mode = (*h == "percent" || *h == "time") ? *h : (*h == "off" || !*parsed) ? "off" : "percent";
             edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_hdmi_battery", mode});
+        }
+        if (const auto r = command.string("screen_rotation")) {
+            if (*r != "0" && *r != "90" && *r != "180" && *r != "270")
+                return errorReply(command.id, "screen_rotation is 0, 90, 180 or 270.");
+            edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_screen_rotation", *r});
         }
         for (const char *flag : {"tally", "drop_blink", "stay_awake"}) {
             if (const auto v = command.string(flag)) {

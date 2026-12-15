@@ -5015,6 +5015,26 @@ std::string_view webControlPageHtml()
       gap: 10px;
     }
 
+    .m5-screen-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .m5-screen-preview {
+      flex: none;
+      max-width: 100%;
+      background: #111111;
+      border-radius: 10px;
+    }
+
+    .m5-screen-controls {
+      display: grid;
+      gap: 8px;
+      flex: 1 1 220px;
+    }
+
     .m5-row {
       display: flex;
       align-items: center;
@@ -22184,6 +22204,182 @@ std::string_view webControlPageHtml()
       return row;
     }
 
+    // The remote's screen as the stick draws it (its 3x5 font and layout), for the Screen setting's preview.
+    const m5Font = { A: [2, 5, 7, 5, 5], B: [6, 5, 6, 5, 6], C: [3, 4, 4, 4, 3], D: [6, 5, 5, 5, 6], E: [7, 4, 6, 4, 7], F: [7, 4, 6, 4, 4],
+      G: [3, 4, 5, 5, 3], H: [5, 5, 7, 5, 5], I: [7, 2, 2, 2, 7], J: [1, 1, 1, 5, 2], K: [5, 5, 6, 5, 5], L: [4, 4, 4, 4, 7], M: [5, 7, 7, 5, 5],
+      N: [5, 7, 7, 7, 5], O: [2, 5, 5, 5, 2], P: [6, 5, 6, 4, 4], Q: [2, 5, 5, 2, 1], R: [6, 5, 6, 5, 5], S: [3, 4, 2, 1, 6], T: [7, 2, 2, 2, 2],
+      U: [5, 5, 5, 5, 7], V: [5, 5, 5, 5, 2], W: [5, 5, 7, 7, 5], X: [5, 5, 2, 5, 5], Y: [5, 5, 2, 2, 2], Z: [7, 1, 2, 4, 7],
+      "0": [7, 5, 5, 5, 7], "1": [2, 6, 2, 2, 7], "2": [6, 1, 7, 4, 7], "3": [6, 1, 7, 1, 6], "4": [5, 5, 7, 1, 1], "5": [7, 4, 7, 1, 6],
+      "6": [7, 4, 7, 5, 7], "7": [7, 1, 2, 4, 4], "8": [7, 5, 7, 5, 7], "9": [7, 5, 7, 1, 7], "-": [0, 0, 7, 0, 0], ":": [0, 2, 0, 2, 0],
+      ".": [0, 0, 0, 0, 2], "/": [1, 1, 2, 4, 4], "%": [5, 1, 2, 4, 5], "_": [0, 0, 0, 0, 7] };
+    const m5ScreenTurns = [["0", "Landscape"], ["90", "Portrait, turned right"], ["180", "Landscape, upside down"], ["270", "Portrait, turned left"]];
+
+    function m5FitScale(text, maxWidth, maxScale) {
+      for (let scale = maxScale; scale > 1; scale--)
+        if (text.length * 4 * scale - scale <= maxWidth)
+          return scale;
+      return 1;
+    }
+
+    function m5WrapLines(text, perLine) {
+      const lines = [];
+      let line = "";
+      text.split(" ").filter(Boolean).forEach((word) => {
+        while (word.length > perLine) {
+          if (line) {
+            lines.push(line);
+            line = "";
+          }
+          lines.push(word.slice(0, perLine));
+          word = word.slice(perLine);
+        }
+        if (!word)
+          return;
+        if (line && line.length + 1 + word.length > perLine) {
+          lines.push(line);
+          line = "";
+        }
+        line = line ? line + " " + word : word;
+      });
+      if (line)
+        lines.push(line);
+      return lines;
+    }
+
+    // The main screen in screen pixels (W x H: 160 x 80, or 80 x 160 in portrait), laid out as the remote lays it out.
+    function m5PaintScreen(ctx, W, H, name) {
+      const grey = "#848484", green = "#00fc00", black = "#000000";
+      const rect = (x, y, w, h, color) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, w, h);
+      };
+      const text = (x, y, value, color, scale) => {
+        for (const ch of value.toUpperCase()) {
+          (m5Font[ch] || [0, 0, 0, 0, 0]).forEach((bits, r) => {
+            for (let c = 0; c < 3; c++)
+              if (bits & (1 << (2 - c)))
+                rect(x + c * scale, y + r * scale, scale, scale, color);
+          });
+          x += 4 * scale;
+        }
+      };
+      const centred = (y, value, color, scale) => text(Math.floor((W - (value.length * 4 * scale - scale)) / 2), y, value, color, scale);
+      const wrapped = (y, value, color, maxScale, maxLines) => {
+        let scale = maxScale;
+        let lines = [];
+        for (; scale >= 1; scale--) {
+          lines = m5WrapLines(value, Math.floor((W - 4 + scale) / (4 * scale)));
+          if (lines.length <= maxLines || scale === 1)
+            break;
+        }
+        lines.slice(0, maxLines).forEach((line) => {
+          centred(y, line, color, scale);
+          y += 7 * scale;
+        });
+        return y;
+      };
+      rect(0, 0, W, H, black);
+      const x = W - 20, left = "2:05";
+      rect(x, 3, 14, 7, grey);
+      rect(x + 1, 4, 12, 5, black);
+      rect(x + 14, 5, 2, 3, grey);
+      rect(x + 2, 5, 8, 3, green);
+      text(x - 4 - (left.length * 4 - 1), 4, left, grey, 1);
+      const badge = 16 + 4 + left.length * 4 - 1;
+      const label = String(name || "remote").toUpperCase();
+      if (H > W) {
+        centred(15, label.slice(0, 19), grey, 1);
+        const scale = m5FitScale("READY", 72, 5);
+        centred(64 - Math.floor(5 * scale / 2), "READY", green, scale);
+        wrapped(108, "PEAKING OFF", grey, 2, 3);
+      } else {
+        text(4, 4, label.slice(0, Math.max(0, Math.floor((W - 8 - badge - 6 + 1) / 4))), grey, 1);
+        centred(22, "READY", green, 5);
+        centred(64, "PEAKING OFF", grey, 2);
+      }
+    }
+
+    // The remote from the front, turned as set (button A beside the screen), with the screen upright in it.
+    function m5DrawPreview(canvas, rotation, name) {
+      const turn = Number(rotation) || 0;
+      const tall = turn === 90 || turn === 270;
+      const bodyW = 236, bodyH = 104;
+      const cw = (tall ? bodyH : bodyW) + 32, ch = (tall ? bodyW : bodyH) + 32;
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.round(cw * ratio);
+      canvas.height = Math.round(ch * ratio);
+      canvas.style.width = cw + "px";
+      canvas.style.height = ch + "px";
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.save();
+      ctx.translate(cw / 2, ch / 2);
+      ctx.rotate(turn * Math.PI / 180);
+      ctx.fillStyle = "#3f3f46";
+      ctx.beginPath();
+      if (ctx.roundRect)
+        ctx.roundRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH, 14);
+      else
+        ctx.rect(-bodyW / 2, -bodyH / 2, bodyW, bodyH);
+      ctx.fill();
+      ctx.fillStyle = "#18181b";
+      ctx.fillRect(-bodyW / 2 + 8, -48, 176, 96);
+      ctx.fillStyle = "#a1a1aa";
+      ctx.beginPath();
+      ctx.arc(bodyW / 2 - 28, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // The screen's centre in the body is (-22, 0); turned with the body, drawn upright.
+      const angle = turn * Math.PI / 180;
+      const cx = cw / 2 + Math.round(-22 * Math.cos(angle)), cy = ch / 2 + Math.round(-22 * Math.sin(angle));
+      const W = tall ? 80 : 160, H = tall ? 160 : 80;
+      ctx.save();
+      ctx.translate(cx - W / 2, cy - H / 2);
+      ctx.beginPath();
+      ctx.rect(0, 0, W, H);
+      ctx.clip();
+      m5PaintScreen(ctx, W, H, name);
+      ctx.restore();
+    }
+
+    // Screen: turned in 90 degree steps (portrait at 90 and 270), with the preview beside the choices.
+    function m5ScreenBlock(name) {
+      const block = document.createElement("section");
+      block.className = "select-block m5-screen";
+      const top = document.createElement("div");
+      top.className = "select-topline";
+      const title = document.createElement("span");
+      title.textContent = "Screen";
+      top.appendChild(title);
+      block.appendChild(top);
+      let rotation = String(m5Value(name, "screen_rotation") || "0");
+      const row = document.createElement("div");
+      row.className = "m5-screen-row";
+      const canvas = document.createElement("canvas");
+      canvas.className = "m5-screen-preview";
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", "Preview of the remote's screen");
+      const controls = document.createElement("div");
+      controls.className = "m5-screen-controls";
+      const turns = document.createElement("div");
+      turns.className = "pill-grid";
+      const saved = "Saved: the screen turns at the remote's next report (at once with its screen on, else within a minute).";
+      const draw = () => {
+        m5DrawPreview(canvas, rotation, name);
+        buildOptionButtonsInto(turns, m5ScreenTurns.map(([value, label]) => ({ value: value, label: label })), rotation, (value) => {
+          rotation = value;
+          draw();
+          void m5Call({ cmd: "set_remote", name: name, screen_rotation: value, by: "webui" }, saved);
+        });
+      };
+      draw();
+      controls.append(turns);
+      row.append(canvas, controls);
+      block.appendChild(row);
+      return block;
+    }
+
     function m5Toggle(name, field, title, fallback, note) {
       const block = document.createElement("section");
       block.className = "select-block";
@@ -22309,6 +22505,7 @@ std::string_view webControlPageHtml()
         switches.appendChild(m5Toggle(name, "drop_blink", "Blink on dropped frames", true, "With the tally light on: it blinks for 2 s at each dropped frame, and on while frames keep dropping."));
         switches.appendChild(m5Toggle(name, "stay_awake", "Stay awake", false, "Wi-Fi at full speed all the time, for use on USB power. Off: the remote sleeps between uses and wakes at a press."));
         card.appendChild(switches);
+        card.appendChild(m5ScreenBlock(name));
 
         const grove = m5Value(name, "grove") || "auto";
         const groveSelect = document.createElement("select");
@@ -22539,7 +22736,7 @@ std::string_view webControlPageHtml()
       m5Remotes.list = list;
       renderRemoteTiles();
       const signature = JSON.stringify(list.map((remote) => [remote.id, remote.name, remote.used, remote.connected, remote.inputs, remote.grove,
-        remote.stay_awake, remote.tally, remote.drop_blink, remote.hdmi_battery, remote.neorotary4]));
+        remote.stay_awake, remote.tally, remote.drop_blink, remote.hdmi_battery, remote.neorotary4, remote.screen_rotation]));
       document.querySelectorAll("[data-m5-status]").forEach((element) => {
         const remote = list.find((candidate) => candidate.id === element.dataset.m5Status);
         if (remote)

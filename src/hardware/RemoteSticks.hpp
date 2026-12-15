@@ -13,6 +13,7 @@
 //   apertar_remote0_hdmi_battery=off      # on the HDMI output: off | percent | time (minutes left)
 //   apertar_remote0_grove=auto            # auto|none|buttons|pot|pots|encoder|neorotary4
 //   apertar_remote0_neorotary4=camera     # camera: the knobs follow [neorotary4]; own: the keys below
+//   apertar_remote0_screen_rotation=0     # the stick's screen turned 0|90|180|270 degrees clockwise (90, 270: portrait)
 //   apertar_remote0_a=record_toggle       # Press; _single _double _triple _hold; encoders also _cw _ccw
 //   apertar_remote0_pot0=wb               # + _min _max _step _mode, as [grove_analog] a0
 //
@@ -35,6 +36,7 @@ struct Setup {
     std::string hdmiBattery = "off";     // off | percent | time; true reads as percent
     std::string grove = "auto";
     std::string neorotary4 = "camera";   // camera: [neorotary4]'s keys; own: this name's keys
+    int screenRotation = 0;              // 0 | 90 | 180 | 270, clockwise
 };
 
 inline bool sectionEnabled(const hwconf::Document &doc)
@@ -78,6 +80,8 @@ inline Setup setupFor(const hwconf::Document &doc, const std::string &name)
     }
     if (const auto g = value(doc, name, "grove"); g && inList(*g, kGroveModes)) setup.grove = *g;
     if (const auto n = value(doc, name, "neorotary4"); n && (*n == "camera" || *n == "own")) setup.neorotary4 = *n;
+    if (const auto r = value(doc, name, "screen_rotation"); r && (*r == "90" || *r == "180" || *r == "270"))
+        setup.screenRotation = std::stoi(*r);
     return setup;
 }
 
