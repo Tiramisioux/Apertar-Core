@@ -5270,6 +5270,9 @@ pcie_controller=1000110000.pcie
 # serial_device=/dev/ttyAMA0
 # The touch UI shows the focus distance on the camera screen: true or false.
 # ui_focus_distance=false
+# The focus distance as one value, the middle of the lens's distance zone (0.25 m for 0.23-0.26 m, infinity for a zone that
+# reaches it), on the camera screen, the HDMI, the WebUI and the M5 remote: true or false.
+# ui_focus_distance_mean=false
 # With the imx477 driver 0.0.3 installed, Core adds ,cef168 to the imx477 line in /boot/firmware/config.txt at start
 # (the lens driver loads from the next reboot): true or false.
 # auto_overlay=true
@@ -11227,6 +11230,11 @@ std::string ApertarCoreApp::handleSetLens(const ControlCommand &command)
             return errorReply(command.id, "ui_focus_distance is true or false.");
         steps.emplace_back("ui_focus_distance", (*flag == "true" || *flag == "1" || *flag == "on") ? "true" : "false");
     }
+    if (const auto flag = command.string("ui_focus_distance_mean")) {
+        if (*flag != "true" && *flag != "false" && *flag != "1" && *flag != "0" && *flag != "on" && *flag != "off")
+            return errorReply(command.id, "ui_focus_distance_mean is true or false.");
+        steps.emplace_back("ui_focus_distance_mean", (*flag == "true" || *flag == "1" || *flag == "on") ? "true" : "false");
+    }
 
     // Library: select, delete, name, then the saves, in that order. "select" with an empty value means no lens.
     if (const auto key = command.string("select"))
@@ -14426,6 +14434,7 @@ std::string ApertarCoreApp::remoteHelloReply(const ControlCommand &command)
          << ",\"drop_blink\":" << (setup.dropBlink ? "true" : "false")
          << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
          << ",\"screen_rotation\":" << setup.screenRotation
+         << ",\"screen_background\":\"" << setup.screenBackground << "\""
          << ",\"grove\":\"" << escapeJson(setup.grove) << "\""
          << ",\"recording\":" << (camera_.isRecording() ? "true" : "false")
          << ",\"standby\":" << (standby ? "true" : "false")
@@ -14436,11 +14445,28 @@ std::string ApertarCoreApp::remoteHelloReply(const ControlCommand &command)
 }
 
 namespace {
-// ,"label":"ISO","value":"800" for a remote_input reply, or nothing.
-std::string remoteFeedbackJson(const std::pair<std::string, std::string> &feedback)
+// The characters a control's widest value takes (FOCUS 0.23-0.26m, ISO 51200, SHUTTER 1/8000, FPS 23.98), so the stick draws
+// every value of it at one size while a knob turns. 0 for a control without a fixed form (LUT names).
+std::size_t remoteValueWidth(const RemoteFeedback &feedback)
 {
-    if (feedback.first.empty()) return {};
-    return ",\"label\":\"" + escapeJson(feedback.first) + "\",\"value\":\"" + escapeJson(feedback.second) + "\"";
+    const std::string &label = feedback.label, &value = feedback.value;
+    static const std::map<std::string, std::size_t> widest = {
+        {"ISO", 5}, {"FPS", 5}, {"WB", 6}, {"EV", 6}, {"RES", 9}, {"IRIS", 4}, {"WIPE", 4}, {"OPACITY", 4},
+        {"PEAKING", 4}, {"ZEBRA", 4}, {"INPUT", 4}, {"PHONES", 4}, {"CONTROLS", 4}};
+    std::size_t width = feedback.width;   // FOCUS: from the lens and the setting (0.23-0.26m, 0.25m, 42%)
+    if (width == 0 && label == "SHUTTER")
+        width = value.find('/') != std::string::npos ? 6 : 5;    // 1/8000 or an angle (172.8)
+    else if (width == 0)
+        if (const auto it = widest.find(label); it != widest.end()) width = it->second;
+    return std::max(width, value.size());
+}
+
+// ,"label":"ISO","value":"800","value_width":5 for a remote_input reply, or nothing.
+std::string remoteFeedbackJson(const RemoteFeedback &feedback)
+{
+    if (feedback.label.empty()) return {};
+    return ",\"label\":\"" + escapeJson(feedback.label) + "\",\"value\":\"" + escapeJson(feedback.value) + "\",\"value_width\":" +
+           std::to_string(remoteValueWidth(feedback));
 }
 } // namespace
 
@@ -14451,7 +14477,7 @@ std::string ApertarCoreApp::remoteInputReply(const ControlCommand &command)
 {
     const hwconf::Document doc = hwconf::parse(hardware::configStore().info().text);
     if (!remotes::sectionEnabled(doc))
-        return errorReply(command.id, "M5Stick remotes are switched off: switch them on and save first.");
+        return errorReply(command.id, "M5 remote is switched off: switch it on and save first.");
     std::string name = command.string("name").value_or("");
     if (const auto id = command.string("id")) {
         const auto names = remotes::namesById(doc);
@@ -14566,8 +14592,9 @@ std::string ApertarCoreApp::remoteInputReply(const ControlCommand &command)
 }
 
 // For the stick's screen while a knob turns: a short label and the value after the action, read back from the
-// settings (ISO 800, WB 5600K, SHUTTER 180, FOCUS 42%). The first action of a list that has a value counts.
-std::pair<std::string, std::string> ApertarCoreApp::remoteFeedback(const std::string &actionOrTarget)
+// settings (ISO 800, WB 5600K, SHUTTER 180, FOCUS 42%), and for FOCUS its widest form. The first action of a list that
+// has a value counts.
+RemoteFeedback ApertarCoreApp::remoteFeedback(const std::string &actionOrTarget)
 {
     const auto starts = [](const std::string &token, std::initializer_list<const char *> prefixes) {
         for (const char *p : prefixes)
@@ -14590,8 +14617,11 @@ std::pair<std::string, std::string> ApertarCoreApp::remoteFeedback(const std::st
                 return {"SHUTTER", "1/" + std::to_string(static_cast<long>(std::lround(1000000.0 / std::max<uint32_t>(1, s.shutterUs))))};
             return {"SHUTTER", compactNumber(std::round(s.shutterUs * s.fps * 360.0 / 1000000.0 * 10.0) / 10.0)};
         }
-        if (starts(token, {"fps"}))
-            return {"FPS", compactNumber(s.fps)};
+        if (starts(token, {"fps"})) {
+            // At most four digits and a dot (23.976 -> 23.98, 119.88 -> 119.9), so FPS keeps one size on the stick.
+            const double scale = s.fps >= 1000.0 ? 1.0 : s.fps >= 100.0 ? 10.0 : s.fps >= 10.0 ? 100.0 : 1000.0;
+            return {"FPS", compactNumber(std::round(s.fps * scale) / scale)};
+        }
         if (starts(token, {"wb", "white_balance", "whitebalance"}))
             return {"WB", s.whiteBalanceAuto ? "AUTO" : std::to_string(s.whiteBalanceKelvin) + "K"};
         if (starts(token, {"ev_"})) {
@@ -14625,16 +14655,21 @@ std::pair<std::string, std::string> ApertarCoreApp::remoteFeedback(const std::st
                 infinite = status.serial.distance->infinite;
                 farM = infinite ? 0.0 : status.serial.distance->maxMetres;
             }
-            if (infinite && nearM <= 0.0) return {"FOCUS", "INF"};
+            // [lens] ui_focus_distance_mean: one value, the middle of the zone (INF for a zone that reaches it), as the
+            // camera screen, the HDMI and the WebUI show it.
+            const bool mean = status.settings.uiFocusDistanceMean;
+            const std::size_t width = mean ? 5 : 10;   // 0.25m, or 0.23-0.26m
+            if (infinite && (nearM <= 0.0 || mean)) return {"FOCUS", "INF", width};
             if (nearM > 0.0) {
                 const std::string low = metres(nearM);
-                if (infinite) return {"FOCUS", low + "m-INF"};
+                if (infinite) return {"FOCUS", low + "m-INF", width};
+                if (mean) return {"FOCUS", metres(farM > 0.0 ? std::round((nearM + farM) * 50.0) / 100.0 : nearM) + "m", width};
                 const std::string high = farM > 0.0 ? metres(farM) : low;
-                return {"FOCUS", low == high ? low + "m" : low + "-" + high + "m"};
+                return {"FOCUS", low == high ? low + "m" : low + "-" + high + "m", width};
             }
             const auto range = hardware::cef168::statusFocusRange(status);
             if (!status.data || !range || range->second <= range->first) return {"FOCUS", ""};
-            return {"FOCUS", percent((status.data->focusCurrent - range->first) / static_cast<double>(range->second - range->first))};
+            return {"FOCUS", percent((status.data->focusCurrent - range->first) / static_cast<double>(range->second - range->first)), 4};
         }
         if (starts(token, {"lens_iris", "iris"})) {
             const auto iris = lens_.iris();
@@ -14699,6 +14734,7 @@ std::string ApertarCoreApp::remotesJson() const
         out << ",\"tally\":" << (setup.tally ? "true" : "false") << ",\"drop_blink\":" << (setup.dropBlink ? "true" : "false") << ",\"stay_awake\":" << (setup.stayAwake ? "true" : "false")
             << ",\"hdmi_battery\":\"" << setup.hdmiBattery << "\""
             << ",\"screen_rotation\":" << setup.screenRotation
+            << ",\"screen_background\":\"" << setup.screenBackground << "\""
             << ",\"grove\":\"" << escapeJson(setup.grove) << "\",\"neorotary4\":\"" << escapeJson(setup.neorotary4) << "\"}";
     };
     for (const auto &[id, s] : seen)
@@ -14711,7 +14747,7 @@ std::string ApertarCoreApp::remotesJson() const
 }
 
 // set_remote: id= name= names a stick (name=none: not in use); name= with any of tally, drop_blink, stay_awake
-// (true|false), screen_rotation (0|90|180|270), hdmi_battery (off|percent|time)
+// (true|false), screen_rotation (0|90|180|270), screen_background (black|white), hdmi_battery (off|percent|time)
 // (true|false), grove (auto|none|buttons|pot|pots|encoder|neorotary4), neorotary4 (camera|own) sets that name's switches;
 // name= field=<input><suffix> value=<actions> assigns an input (a_single=record_toggle; value=none or empty removes it);
 // name= action=identify|battery: queued for the stick's next hello. Through the store like set_buffer_mode.
@@ -14750,6 +14786,11 @@ std::string ApertarCoreApp::setRemoteReply(const ControlCommand &command)
             if (*r != "0" && *r != "90" && *r != "180" && *r != "270")
                 return errorReply(command.id, "screen_rotation is 0, 90, 180 or 270.");
             edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_screen_rotation", *r});
+        }
+        if (const auto b = command.string("screen_background")) {
+            if (*b != "black" && *b != "white")
+                return errorReply(command.id, "screen_background is black or white.");
+            edits.push_back({hwconf::Edit::Op::Set, "m5_remote", prefix + "_screen_background", *b});
         }
         for (const char *flag : {"tally", "drop_blink", "stay_awake"}) {
             if (const auto v = command.string(flag)) {

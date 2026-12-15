@@ -4983,6 +4983,14 @@ std::string_view webControlPageHtml()
       margin-top: 22px;
     }
 
+    .remote-intro {
+      margin: 0 0 18px;
+    }
+
+    .remote-group + .remote-group {
+      margin-top: 22px;
+    }
+
     #remoteSticksRows .select-topline {
       display: flex;
       justify-content: space-between;
@@ -6336,12 +6344,11 @@ std::string_view webControlPageHtml()
               </div>
               <h2 class="section-title">Remote controls</h2>
             </div>
-            <div class="remote-subhead">Hardware</div>
-            <p class="remote-note">Use the camera's buttons, switches and knobs from here: each one runs what the control does, as saved. Hold an arrow to keep turning.</p>
+            <p class="remote-note remote-intro">Use the camera's buttons, switches and knobs from here, grouped by where they are: each one runs what the control does, as saved. Hold an arrow to keep turning.</p>
             <div class="stack" id="remoteControlsRows"></div>
             <div id="remoteSticksBlock" hidden>
-              <div class="remote-subhead">Remotes</div>
-              <p class="remote-note">M5Stick remotes on the camera's Wi-Fi: battery, time left, and what their buttons and knobs do, to try from here.</p>
+              <div class="remote-subhead">M5 remote</div>
+              <p class="remote-note">Each M5 remote on the camera's Wi-Fi: battery, time left, and what its buttons and knobs do, to try from here.</p>
               <div class="stack" id="remoteSticksRows"></div>
             </div>
           </div>
@@ -7134,7 +7141,7 @@ std::string_view webControlPageHtml()
                 <div class="field-stack field-span-2" id="hdmiRemoteBatteryRow" hidden>
                   <span class="input-label">Remote battery</span>
                   <div class="stack" id="hdmiRemoteBatteryRows"></div>
-                  <span class="subtle-note">Each M5Stick remote's battery on the HDMI and in the WebUI camera view, left of the drive's minutes remaining, as a percent or as minutes left (USB on USB power): REMOTE with one remote, R0, R1 and so on with several.</span>
+                  <span class="subtle-note">Each M5 remote's battery on the HDMI and in the WebUI camera view, left of the drive's minutes remaining, as a percent or as minutes left (USB on USB power): REMOTE with one remote, R0, R1 and so on with several.</span>
                 </div>
               </div>
             </div>
@@ -7874,8 +7881,8 @@ std::string_view webControlPageHtml()
             <div class="settings-card" id="m5RemotesCard" data-search="hardware remote remotes m5stick m5 stick wifi wireless tally battery sleep stay awake neorotary grove pot encoder knob hdmi">
               <div class="settings-card-head">
                 <div>
-                  <h3 class="settings-card-title">M5Stick remotes</h3>
-                  <p class="settings-card-copy">Wi-Fi remotes running apertar-remote. A remote works once it has a name here. Remotes with the same name share one setup and work together, for example one on the top handle and one on the side handle. Each change saves at once.</p>
+                  <h3 class="settings-card-title">M5 remote</h3>
+                  <p class="settings-card-copy">M5Stick Wi-Fi remotes running apertar-remote. An M5 remote works once it has a name here. M5 remotes with the same name share one setup and work together, for example one on the top handle and one on the side handle. Each change saves at once.</p>
                 </div>
                 <div class="online-pill" id="m5RemotesPill">None yet</div>
               </div>
@@ -8346,6 +8353,14 @@ std::string_view webControlPageHtml()
                   <button class="pill-button" id="lensUiFocusDistanceOff" type="button" aria-pressed="false">Off</button>
                   <button class="pill-button" id="lensUiFocusDistanceOn" type="button" aria-pressed="false">On</button>
                 </div>
+              </div>
+              <div class="field-stack">
+                <span class="input-label" id="lensUiFocusDistanceMeanLabel">Focus distance as</span>
+                <div class="pill-grid two-col" id="lensUiFocusDistanceMeanPills" role="group" aria-labelledby="lensUiFocusDistanceMeanLabel">
+                  <button class="pill-button" id="lensUiFocusDistanceRange" type="button" aria-pressed="false">Range</button>
+                  <button class="pill-button" id="lensUiFocusDistanceMean" type="button" aria-pressed="false">Mean</button>
+                </div>
+                <span class="subtle-note">Mean: one value, the middle of the lens's distance zone (0.25 m for 0.23–0.26 m, ∞ for a zone that reaches infinity), on the camera screen, the HDMI, the WebUI and the M5 remote.</span>
               </div>
             </div>
 
@@ -20416,6 +20431,12 @@ std::string_view webControlPageHtml()
       { source: "neorotary4", title: "NeoRotary 4 knobs", kinds: [] },
       { source: "pcf8574", title: "PCF8574 pins", kinds: [] },
     ];
+    // Remote controls (main page): where each control is, one subhead each (the M5 remote follows in its own block).
+    const remoteControlPlaces = [
+      { sources: ["gpio_buttons", "gpio_switches", "gpio_encoders"], title: "GPIO", note: "Buttons, switches and encoders on the camera's GPIO pins." },
+      { sources: ["neorotary4"], title: "Adafruit NeoRotary 4", note: "Four knobs, each with a push, on I2C." },
+      { sources: ["pcf8574"], title: "PCF8574 expander", note: "Buttons on the I2C expander's pins." },
+    ];
     // The groups each device's card holds. A device with none (the CFexpress hat, the Grove ADC) is on Config only.
     const controlsSourcesByPeripheral = {
       gpio_buttons: ["gpio_buttons", "gpio_switches", "gpio_encoders"],
@@ -21913,6 +21934,7 @@ std::string_view webControlPageHtml()
         return;
       host.textContent = "";
       const assigned = (line) => (line.actions || []).some((action) => action !== "none");
+      let target = host;
       const block = (title, columns) => {
         const section = document.createElement("section");
         section.className = "select-block";
@@ -21926,7 +21948,7 @@ std::string_view webControlPageHtml()
         grid.className = "pill-grid";
         grid.style.gridTemplateColumns = "repeat(" + Math.max(1, Math.min(columns, 4)) + ", minmax(0, 1fr))";
         section.appendChild(grid);
-        host.appendChild(section);
+        target.appendChild(section);
         return grid;
       };
       const pill = (grid, row, line, text, repeat) => {
@@ -21935,49 +21957,71 @@ std::string_view webControlPageHtml()
       };
       // A press shows its action; a click or hold says which ("Take a photo · double click").
       const named = (line) => controlsActionText(line) + (/^Press$|^Position|^Turn/.test(line.label) ? "" : " · " + line.label.toLowerCase());
-      const rows = ((model && model.rows) || []).filter((row) => row.enabled && row.lines.some(assigned));
-      const buttonLines = [];
-      rows.filter((row) => row.kind === "button").forEach((row) => row.lines.filter(assigned).forEach((line) => buttonLines.push([row, line])));
-      if (buttonLines.length > 0) {
-        const grid = block("Buttons", 2);
-        buttonLines.forEach(([row, line]) => pill(grid, row, line, named(line), false));
-      }
-      const switchLines = [];
-      rows.filter((row) => row.kind === "switch2" || row.kind === "switch3").forEach((row) => row.lines.filter(assigned).forEach((line) => switchLines.push([row, line])));
-      if (switchLines.length > 0) {
-        const grid = block("Switches", 2);
-        switchLines.forEach(([row, line]) => pill(grid, row, line, named(line), false));
-      }
-      const pairs = controlsTurnPairs();
-      const ids = (line) => (line.actions || []).join(",");
-      rows.filter((row) => row.kind === "knob" || row.kind === "encoder").forEach((row) => {
-        const lines = row.lines.filter(assigned);
-        // The turns (encoderN_cw, _ccw) and the turns while the push is held (encoderN_held_cw, _held_ccw).
-        const turns = (held) => {
-          const cw = lines.find((line) => (held ? /_held_cw$/ : /\d_cw$/).test(line.key));
-          const ccw = lines.find((line) => (held ? /_held_ccw$/ : /\d_ccw$/).test(line.key));
-          const pair = cw && ccw ? pairs.find((candidate) => (candidate.up === ids(cw) && candidate.down === ids(ccw)) ||
-            (candidate.down === ids(cw) && candidate.up === ids(ccw))) : null;
-          return { cw: cw, ccw: ccw, pair: pair };
-        };
-        const turn = turns(false);
-        const heldTurn = turns(true);
-        const pushes = lines.filter((line) => ![turn.cw, turn.ccw, heldTurn.cw, heldTurn.ccw].includes(line));
-        if (turn.cw || turn.ccw || pushes.length > 0) {
-          const grid = block(turn.pair ? turn.pair.label : "Knob", (turn.ccw ? 1 : 0) + pushes.length + (turn.cw ? 1 : 0));
-          if (turn.ccw)
-            pill(grid, row, turn.ccw, "\u25C0", true);
-          pushes.forEach((line) => pill(grid, row, line, named(line), false));
-          if (turn.cw)
-            pill(grid, row, turn.cw, "\u25B6", true);
+      const allRows = ((model && model.rows) || []).filter((row) => row.enabled && row.lines.some(assigned));
+      const others = [...new Set(allRows.map((row) => row.source))]
+        .filter((source) => !remoteControlPlaces.some((place) => place.sources.includes(source)));
+      const places = remoteControlPlaces.concat(others.map((source) =>
+        ({ sources: [source], title: (controlsGroups.find((group) => group.source === source) || {}).title || source, note: "" })));
+      places.forEach((place) => {
+        const rows = allRows.filter((row) => place.sources.includes(row.source));
+        if (rows.length === 0)
+          return;
+        target = document.createElement("div");
+        target.className = "remote-group";
+        const head = document.createElement("div");
+        head.className = "remote-subhead";
+        head.textContent = place.title;
+        target.appendChild(head);
+        if (place.note) {
+          const note = document.createElement("p");
+          note.className = "remote-note";
+          note.textContent = place.note;
+          target.appendChild(note);
         }
-        if (heldTurn.cw || heldTurn.ccw) {
-          const grid = block((heldTurn.pair ? heldTurn.pair.label : "Knob") + " \u00B7 turn while held", (heldTurn.ccw ? 1 : 0) + (heldTurn.cw ? 1 : 0));
-          if (heldTurn.ccw)
-            pill(grid, row, heldTurn.ccw, "\u25C0", true);
-          if (heldTurn.cw)
-            pill(grid, row, heldTurn.cw, "\u25B6", true);
+        host.appendChild(target);
+        const buttonLines = [];
+        rows.filter((row) => row.kind === "button").forEach((row) => row.lines.filter(assigned).forEach((line) => buttonLines.push([row, line])));
+        if (buttonLines.length > 0) {
+          const grid = block("Buttons", 2);
+          buttonLines.forEach(([row, line]) => pill(grid, row, line, named(line), false));
         }
+        const switchLines = [];
+        rows.filter((row) => row.kind === "switch2" || row.kind === "switch3").forEach((row) => row.lines.filter(assigned).forEach((line) => switchLines.push([row, line])));
+        if (switchLines.length > 0) {
+          const grid = block("Switches", 2);
+          switchLines.forEach(([row, line]) => pill(grid, row, line, named(line), false));
+        }
+        const pairs = controlsTurnPairs();
+        const ids = (line) => (line.actions || []).join(",");
+        rows.filter((row) => row.kind === "knob" || row.kind === "encoder").forEach((row) => {
+          const lines = row.lines.filter(assigned);
+          // The turns (encoderN_cw, _ccw) and the turns while the push is held (encoderN_held_cw, _held_ccw).
+          const turns = (held) => {
+            const cw = lines.find((line) => (held ? /_held_cw$/ : /\d_cw$/).test(line.key));
+            const ccw = lines.find((line) => (held ? /_held_ccw$/ : /\d_ccw$/).test(line.key));
+            const pair = cw && ccw ? pairs.find((candidate) => (candidate.up === ids(cw) && candidate.down === ids(ccw)) ||
+              (candidate.down === ids(cw) && candidate.up === ids(ccw))) : null;
+            return { cw: cw, ccw: ccw, pair: pair };
+          };
+          const turn = turns(false);
+          const heldTurn = turns(true);
+          const pushes = lines.filter((line) => ![turn.cw, turn.ccw, heldTurn.cw, heldTurn.ccw].includes(line));
+          if (turn.cw || turn.ccw || pushes.length > 0) {
+            const grid = block(turn.pair ? turn.pair.label : "Knob", (turn.ccw ? 1 : 0) + pushes.length + (turn.cw ? 1 : 0));
+            if (turn.ccw)
+              pill(grid, row, turn.ccw, "\u25C0", true);
+            pushes.forEach((line) => pill(grid, row, line, named(line), false));
+            if (turn.cw)
+              pill(grid, row, turn.cw, "\u25B6", true);
+          }
+          if (heldTurn.cw || heldTurn.ccw) {
+            const grid = block((heldTurn.pair ? heldTurn.pair.label : "Knob") + " \u00B7 turn while held", (heldTurn.ccw ? 1 : 0) + (heldTurn.cw ? 1 : 0));
+            if (heldTurn.ccw)
+              pill(grid, row, heldTurn.ccw, "\u25C0", true);
+            if (heldTurn.cw)
+              pill(grid, row, heldTurn.cw, "\u25B6", true);
+          }
+        });
       });
       if (!host.firstChild) {
         const empty = document.createElement("div");
@@ -22213,6 +22257,7 @@ std::string_view webControlPageHtml()
       "6": [7, 4, 7, 5, 7], "7": [7, 1, 2, 4, 4], "8": [7, 5, 7, 5, 7], "9": [7, 5, 7, 1, 7], "-": [0, 0, 7, 0, 0], ":": [0, 2, 0, 2, 0],
       ".": [0, 0, 0, 0, 2], "/": [1, 1, 2, 4, 4], "%": [5, 1, 2, 4, 5], "_": [0, 0, 0, 0, 7] };
     const m5ScreenTurns = [["0", "Landscape"], ["90", "Portrait, turned right"], ["180", "Landscape, upside down"], ["270", "Portrait, turned left"]];
+    const m5ScreenBackgrounds = [["black", "Black background"], ["white", "White background"]];
 
     function m5FitScale(text, maxWidth, maxScale) {
       for (let scale = maxScale; scale > 1; scale--)
@@ -22247,8 +22292,10 @@ std::string_view webControlPageHtml()
     }
 
     // The main screen in screen pixels (W x H: 160 x 80, or 80 x 160 in portrait), laid out as the remote lays it out.
-    function m5PaintScreen(ctx, W, H, name) {
-      const grey = "#848484", green = "#00fc00", black = "#000000";
+    function m5PaintScreen(ctx, W, H, name, background) {
+      // The stick's colours: on white, black text and darker colours.
+      const white = background === "white";
+      const grey = white ? "#6b696b" : "#848484", green = white ? "#009200" : "#00fc00", black = white ? "#ffffff" : "#000000";
       const rect = (x, y, w, h, color) => {
         ctx.fillStyle = color;
         ctx.fillRect(x, y, w, h);
@@ -22300,7 +22347,7 @@ std::string_view webControlPageHtml()
     }
 
     // The remote from the front, turned as set (button A beside the screen), with the screen upright in it.
-    function m5DrawPreview(canvas, rotation, name) {
+    function m5DrawPreview(canvas, rotation, name, background) {
       const turn = Number(rotation) || 0;
       const tall = turn === 90 || turn === 270;
       const bodyW = 236, bodyH = 104;
@@ -22339,11 +22386,11 @@ std::string_view webControlPageHtml()
       ctx.beginPath();
       ctx.rect(0, 0, W, H);
       ctx.clip();
-      m5PaintScreen(ctx, W, H, name);
+      m5PaintScreen(ctx, W, H, name, background);
       ctx.restore();
     }
 
-    // Screen: turned in 90 degree steps (portrait at 90 and 270), with the preview beside the choices.
+    // Screen: turned in 90 degree steps (portrait at 90 and 270), black or white, with the preview beside the choices.
     function m5ScreenBlock(name) {
       const block = document.createElement("section");
       block.className = "select-block m5-screen";
@@ -22354,6 +22401,7 @@ std::string_view webControlPageHtml()
       top.appendChild(title);
       block.appendChild(top);
       let rotation = String(m5Value(name, "screen_rotation") || "0");
+      let background = m5Value(name, "screen_background") === "white" ? "white" : "black";
       const row = document.createElement("div");
       row.className = "m5-screen-row";
       const canvas = document.createElement("canvas");
@@ -22364,17 +22412,24 @@ std::string_view webControlPageHtml()
       controls.className = "m5-screen-controls";
       const turns = document.createElement("div");
       turns.className = "pill-grid";
-      const saved = "Saved: the screen turns at the remote's next report (at once with its screen on, else within a minute).";
+      const backgrounds = document.createElement("div");
+      backgrounds.className = "pill-grid";
+      const saved = "Saved: the screen changes at the remote's next report (at once with its screen on, else within a minute).";
       const draw = () => {
-        m5DrawPreview(canvas, rotation, name);
+        m5DrawPreview(canvas, rotation, name, background);
         buildOptionButtonsInto(turns, m5ScreenTurns.map(([value, label]) => ({ value: value, label: label })), rotation, (value) => {
           rotation = value;
           draw();
           void m5Call({ cmd: "set_remote", name: name, screen_rotation: value, by: "webui" }, saved);
         });
+        buildOptionButtonsInto(backgrounds, m5ScreenBackgrounds.map(([value, label]) => ({ value: value, label: label })), background, (value) => {
+          background = value;
+          draw();
+          void m5Call({ cmd: "set_remote", name: name, screen_background: value, by: "webui" }, saved);
+        });
       };
       draw();
-      controls.append(turns);
+      controls.append(turns, backgrounds);
       row.append(canvas, controls);
       block.appendChild(row);
       return block;
@@ -22406,7 +22461,7 @@ std::string_view webControlPageHtml()
       return block;
     }
 
-    // Settings > Hardware > M5Stick remotes.
+    // Settings > Hardware > M5 remote.
     function renderM5Remotes() {
       const host = document.getElementById("m5RemotesBody");
       const pill = document.getElementById("m5RemotesPill");
@@ -22432,7 +22487,7 @@ std::string_view webControlPageHtml()
       sticks.className = "select-block";
       const top = document.createElement("div");
       top.className = "select-topline";
-      top.innerHTML = "<span>Remotes on the network</span>";
+      top.innerHTML = "<span>M5 remote on the network</span>";
       sticks.appendChild(top);
       list.forEach((remote) => {
         const box = document.createElement("div");
@@ -22645,7 +22700,7 @@ std::string_view webControlPageHtml()
         if (!remote.used) {
           const note = document.createElement("span");
           note.className = "subtle-note";
-          note.textContent = "Give it a name in Settings, Hardware, M5Stick remotes, to use it.";
+          note.textContent = "Give it a name in Settings, Hardware, M5 remote, to use it.";
           section.appendChild(note);
         } else if (!done.has(remote.name)) {
           done.add(remote.name);
@@ -22736,7 +22791,7 @@ std::string_view webControlPageHtml()
       m5Remotes.list = list;
       renderRemoteTiles();
       const signature = JSON.stringify(list.map((remote) => [remote.id, remote.name, remote.used, remote.connected, remote.inputs, remote.grove,
-        remote.stay_awake, remote.tally, remote.drop_blink, remote.hdmi_battery, remote.neorotary4, remote.screen_rotation]));
+        remote.stay_awake, remote.tally, remote.drop_blink, remote.hdmi_battery, remote.neorotary4, remote.screen_rotation, remote.screen_background]));
       document.querySelectorAll("[data-m5-status]").forEach((element) => {
         const remote = list.find((candidate) => candidate.id === element.dataset.m5Status);
         if (remote)
@@ -26825,7 +26880,9 @@ std::string_view webControlPageHtml()
         serialInput.value = typeof lens.serial_device === "string" ? lens.serial_device : "";
       serialInput.disabled = busy;
       const distanceOn = lens.ui_focus_distance === true;
-      [["lensUiFocusDistanceOff", !distanceOn], ["lensUiFocusDistanceOn", distanceOn]].forEach(([id, active]) => {
+      const meanOn = lens.ui_focus_distance_mean === true;
+      [["lensUiFocusDistanceOff", !distanceOn], ["lensUiFocusDistanceOn", distanceOn],
+        ["lensUiFocusDistanceRange", !meanOn], ["lensUiFocusDistanceMean", meanOn]].forEach(([id, active]) => {
         const pill = document.getElementById(id);
         pill.classList.toggle("active", active);
         pill.setAttribute("aria-pressed", active ? "true" : "false");
@@ -27055,6 +27112,8 @@ std::string_view webControlPageHtml()
       ["lensFocusStepInput", "lensIrisStepInput", "lensSerialDeviceInput"].forEach((id) => bind(id, "input", () => { lensState.stepsDirty = true; }));
       bind("lensUiFocusDistanceOff", "click", () => { void lensSet({ ui_focus_distance: false }, "Focus distance hidden."); });
       bind("lensUiFocusDistanceOn", "click", () => { void lensSet({ ui_focus_distance: true }, "Focus distance shown."); });
+      bind("lensUiFocusDistanceRange", "click", () => { void lensSet({ ui_focus_distance_mean: false }, "Focus distance as a range."); });
+      bind("lensUiFocusDistanceMean", "click", () => { void lensSet({ ui_focus_distance_mean: true }, "Focus distance as one value, the mean."); });
       bind("lensStepsApplyButton", "click", async () => {
         const focus = Number(document.getElementById("lensFocusStepInput").value);
         const iris = Number(document.getElementById("lensIrisStepInput").value);

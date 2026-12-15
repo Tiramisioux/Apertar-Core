@@ -118,6 +118,7 @@ struct Settings {
     double iris = 0.0;              // the working lens's last commanded f-number; 0 = none
     std::string serialDevice;       // [lens] serial_device: the board's UART, e.g. /dev/ttyAMA0; empty = off
     bool uiFocusDistance = false;   // [lens] ui_focus_distance: the touch UI shows the focus distance
+    bool uiFocusDistanceMean = false;   // [lens] ui_focus_distance_mean: one distance, the middle of the lens's zone
     bool autoOverlay = true;        // [lens] auto_overlay: Core adds cef168 to the imx477 line in config.txt at start
     // The aperture range the lens reports over serial at its current zoom (widest, narrowest). When there is one it is the range
     // the controls clamp to; the operator-entered apertureMin/apertureMax (the library) stay what get_lens shows to edit.
@@ -348,12 +349,22 @@ inline std::optional<std::pair<double, double>> effectiveAperture(const Status &
 // distance_min_cm / distance_max_cm are the board's current focus-distance bracket (I2C data frame); the far end 65535 is infinity:
 // distance_infinity is then true and distance_max_cm null. In its last zone the lens reports 65535 at both ends (an EF-S
 // 10-22: 2.24-6.48 m, then 655.35-655.35): distance_min_cm is then null too, so a screen shows just infinity.
+// With [lens] ui_focus_distance_mean both ends are the middle of the zone, so every screen shows one value (0.25 m for
+// 0.23-0.26 m); a zone that reaches infinity has infinity as its middle.
 inline std::string statusSummaryJson(const Status &status)
 {
     const Data *data = status.data ? &*status.data : nullptr;
     const auto aperture = effectiveAperture(status);
     const bool infinity = data && (data->distanceMaxCm == kInfiniteCm || data->distanceMinCm == kInfiniteCm);
     const bool nearKnown = data && data->distanceMinCm != kInfiniteCm;
+    std::string minCm = nearKnown ? std::to_string(data->distanceMinCm) : "null";
+    std::string maxCm = data && !infinity ? std::to_string(data->distanceMaxCm) : "null";
+    if (status.settings.uiFocusDistanceMean && data) {
+        if (infinity)
+            minCm = "null";
+        else if (data->distanceMinCm > 0 && data->distanceMaxCm > 0)
+            minCm = maxCm = std::to_string((data->distanceMinCm + data->distanceMaxCm + 1) / 2);
+    }
     const bool live = status.serial.connected;
     return "{\"present\":" + std::string(status.present ? "true" : "false") + ",\"state\":" + jsonString(lensState(status)) +
         ",\"lens_name\":" + jsonString(status.library.working.name) +
@@ -364,8 +375,8 @@ inline std::string statusSummaryJson(const Status &status)
         ",\"focal_length_mm\":" + numOrNull(liveFocalLength(status)) +
         ",\"focal_min_mm\":" + (live ? numOrNull(status.serial.focalMinMm) : "null") +
         ",\"focal_max_mm\":" + (live ? numOrNull(status.serial.focalMaxMm) : "null") +
-        ",\"distance_min_cm\":" + (nearKnown ? std::to_string(data->distanceMinCm) : "null") +
-        ",\"distance_max_cm\":" + (data && !infinity ? std::to_string(data->distanceMaxCm) : "null") +
+        ",\"distance_min_cm\":" + minCm +
+        ",\"distance_max_cm\":" + maxCm +
         ",\"distance_infinity\":" + (infinity ? "true" : "false") +
         ",\"serial_connected\":" + (status.serial.connected ? "true" : "false") +
         ",\"show_focus_distance\":" + (status.settings.uiFocusDistance ? "true" : "false") +
@@ -448,6 +459,7 @@ inline std::string statusJson(const Status &status, const std::string &afMode)
         << ",\"iris_step_thirds\":" << settings.irisStepThirds
         << ",\"af_mode\":" << jsonString(afMode)
         << ",\"ui_focus_distance\":" << b(settings.uiFocusDistance)
+        << ",\"ui_focus_distance_mean\":" << b(settings.uiFocusDistanceMean)
         << ",\"serial_device\":" << jsonString(settings.serialDevice)
         << ",\"serial\":{\"device\":" << strOrNull(settings.serialDevice) << ",\"connected\":" << b(status.serial.connected)
         << ",\"lens_connected\":" << b(status.serial.lensConnected)
@@ -551,7 +563,8 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// [lens] in apertar-hardware.conf: the two global step sizes (focus_step_percent, iris_step_thirds), serial_device, ui_focus_distance.
+// [lens] in apertar-hardware.conf: the two global step sizes (focus_step_percent, iris_step_thirds), serial_device, ui_focus_distance,
+// ui_focus_distance_mean.
 Settings loadStepSettings();
 // Writes the given [lens] keys; an empty value removes the key. "" or the error.
 std::string saveStepSettings(const std::vector<std::pair<std::string, std::string>> &values);

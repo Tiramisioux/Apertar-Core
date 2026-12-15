@@ -39,6 +39,13 @@ namespace apertar {
 
 namespace hwconf { struct Document; }
 
+// What an M5 remote's knob or button changed, for its screen: a label, the value now, and the characters the control's
+// widest value takes (0: by the label), so the stick keeps one size while a knob turns.
+struct RemoteFeedback {
+    std::string label, value;
+    std::size_t width = 0;
+};
+
 class ApertarCoreApp {
 public:
     struct Options {
@@ -134,8 +141,8 @@ private:
     // M5Stick remotes (RemoteSticks.hpp): hello and inputs from the sticks, the list, the settings, queued actions.
     std::string remoteHelloReply(const ControlCommand &command);
     std::string remoteInputReply(const ControlCommand &command);
-    // What a stick's knob or button changed and its value now, for its screen ({"ISO","800"}); {"",""} when unknown.
-    std::pair<std::string, std::string> remoteFeedback(const std::string &actionOrTarget);
+    // What a stick's knob or button changed and its value now, for its screen ({"ISO","800"}); an empty label when unknown.
+    RemoteFeedback remoteFeedback(const std::string &actionOrTarget);
     std::string setRemoteReply(const ControlCommand &command);
     std::string remotesJson() const;
     // The camera's hotspot name and password (UI.conf, the touch UI's keys), applied at once when the hotspot runs.
